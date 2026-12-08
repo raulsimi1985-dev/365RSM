@@ -325,13 +325,75 @@ const dmy=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('e
 const dmyy=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'2-digit'}).replace('.','')};
 const img=(src,alt)=>src&&/^https:\/\//.test(src)?`<img src="${esc(src)}" alt="${esc(alt||'')}" loading="lazy" onerror="this.style.visibility='hidden'">`:'<img alt="" style="visibility:hidden">';
 const HS={futbol:'soccer',nba:'nba',mlb:'mlb',nfl:'nfl',nhl:'nhl'};
+/* Fotos de jugadores: 1) ESPN  2) TheSportsDB  3) Wikipedia. Se guardan en el celular para no buscarlas otra vez. */
+const PHOTO_KEY='mv_fotos';
+let photoCache=LS.get(PHOTO_KEY,{});
+const PH_MISS_DAYS=7;
+const phKey=(sp,n)=>sp+'|'+norm(n);
 function avatar(sp,a){
   a=a||{};const nm=a.displayName||a.fullName||'';
   const ini=nm.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase();
-  let src=(a.headshot&&(a.headshot.href||a.headshot))||'';
-  if(typeof src!=='string')src='';
-  if(!src&&a.id&&HS[sp])src=`https://a.espncdn.com/i/headshots/${HS[sp]}/players/full/${encodeURIComponent(a.id)}.png`;
-  return `<span class="av">${esc(ini)}${/^https:\/\//.test(src)?`<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`;
+  const c=photoCache[phKey(sp,nm)];
+  let src='',fb=true;
+  if(c&&c.u){src=c.u;fb=false}
+  else{
+    src=(a.headshot&&(a.headshot.href||a.headshot))||'';
+    if(typeof src!=='string')src='';
+    if(!src&&a.id&&HS[sp])src=`https://a.espncdn.com/i/headshots/${HS[sp]}/players/full/${encodeURIComponent(a.id)}.png`;
+  }
+  const ok=/^https:\/\//.test(src);
+  const miss=c&&!c.u&&Date.now()-c.t<PH_MISS_DAYS*864e5;
+  return `<span class="av" data-pn="${esc(nm)}" data-sp="${esc(sp)}">${esc(ini)}${ok?`<img src="${esc(src)}" alt="" loading="lazy" onerror="${fb&&!miss?'avMiss(this)':'this.remove()'}">`:''}</span>`+(!ok&&nm&&!miss?`<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="display:none" onload="avMiss(this,this.previousElementSibling)">`:'');
+}
+const phQueue=[];const phWait={};let phBusy=0;
+window.avMiss=function(el,span){
+  span=span||el.parentNode;if(el.parentNode===span)el.remove();else el.remove();
+  if(!span)return;
+  const nm=span.dataset.pn,sp=span.dataset.sp;if(!nm)return;
+  findPhoto(sp,nm).then(u=>{if(!u)return;
+    document.querySelectorAll('.av').forEach(s=>{if(s.dataset.pn===nm&&s.dataset.sp===sp&&!s.querySelector('img')){const i=new Image();i.alt='';i.loading='lazy';i.onerror=()=>i.remove();i.src=u;s.appendChild(i)}})});
+};
+function findPhoto(sp,nm){
+  const k=phKey(sp,nm),c=photoCache[k];
+  if(c&&(c.u||Date.now()-c.t<PH_MISS_DAYS*864e5))return Promise.resolve(c.u||'');
+  if(phWait[k])return phWait[k];
+  phWait[k]=new Promise(res=>{phQueue.push({sp,nm,k,res});phNext()});
+  return phWait[k];
+}
+async function phNext(){
+  if(phBusy>=2||!phQueue.length)return;
+  phBusy++;const job=phQueue.shift();
+  let u='';
+  try{u=await phSportsDB(job.sp,job.nm)}catch(e){}
+  if(!u){try{u=await phWiki(job.sp,job.nm)}catch(e){}}
+  photoCache[job.k]={u,t:Date.now()};
+  const ks=Object.keys(photoCache);if(ks.length>1500)ks.sort((a,b)=>photoCache[a].t-photoCache[b].t).slice(0,300).forEach(x=>delete photoCache[x]);
+  LS.set(PHOTO_KEY,photoCache);
+  delete phWait[job.k];job.res(u);
+  setTimeout(()=>{phBusy--;phNext()},450);
+}
+const SPORT_DB={futbol:'Soccer',nba:'Basketball',mlb:'Baseball',nfl:'American Football',nhl:'Ice Hockey'};
+async function phSportsDB(sp,nm){
+  const r=await fetch('https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p='+encodeURIComponent(nm.replace(/\s+/g,'_')));
+  if(!r.ok)return '';
+  const j=await r.json();const ps=(j&&(j.player||j.players))||[];
+  const want=norm(nm),sport=SPORT_DB[sp];
+  const p=ps.find(x=>(!sport||x.strSport===sport)&&norm(x.strPlayer)===want)||ps.find(x=>(!sport||x.strSport===sport));
+  const u=p&&(p.strCutout||p.strThumb||p.strRender)||'';
+  return /^https:\/\//.test(u)?u:'';
+}
+const WIKI_WORD={futbol:'futbolista',nba:'baloncestista',mlb:'beisbolista',nfl:'fútbol americano',nhl:'hockey'};
+async function phWiki(sp,nm){
+  const last=norm(lastName(nm)).split(' ')[0];
+  for(const lang of ['es','en']){
+    const q=nm+' '+(lang==='es'?WIKI_WORD[sp]||'':({futbol:'footballer',nba:'basketball',mlb:'baseball',nfl:'american football',nhl:'ice hockey'})[sp]||'');
+    const r=await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=200`);
+    if(!r.ok)continue;
+    const j=await r.json();const pages=Object.values((j.query&&j.query.pages)||{});
+    const pg=pages[0];
+    if(pg&&pg.thumbnail&&pg.thumbnail.source&&norm(pg.title).includes(last))return pg.thumbnail.source;
+  }
+  return '';
 }
 const lgOf=(sp,slug)=>SPORTS[sp].leagues.find(l=>l[0]===slug);
 
