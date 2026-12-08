@@ -374,13 +374,15 @@ const dmy=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('e
 const dmyy=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'2-digit'}).replace('.','')};
 const img=(src,alt)=>src&&/^https:\/\//.test(src)?`<img src="${esc(src)}" alt="${esc(alt||'')}" loading="lazy" onerror="this.style.visibility='hidden'">`:'<img alt="" style="visibility:hidden">';
 const HS={futbol:'soccer',nba:'nba',mlb:'mlb',nfl:'nfl',nhl:'nhl'};
-/* Fotos de jugadores: 1) ESPN  2) TheSportsDB  3) Wikipedia. Se guardan en el celular para no buscarlas otra vez. */
-const PHOTO_KEY='mv_fotos';
+/* Fotos de jugadores: 1) ESPN  2) TheSportsDB  3) Wikipedia (solo si es futbolista y del mismo equipo/país). Se guardan en el celular. */
+const PHOTO_KEY='mv_fotos2';
+try{localStorage.removeItem('mv_fotos')}catch(e){}
 let photoCache=LS.get(PHOTO_KEY,{});
-const PH_MISS_DAYS=7;
+const PH_MISS_DAYS=5;
 const phKey=(sp,n)=>sp+'|'+norm(n);
-function avatar(sp,a){
+function avatar(sp,a,tm){
   a=a||{};const nm=a.displayName||a.fullName||'';
+  const full=a.fullName&&a.fullName.length>nm.length?a.fullName:(a.firstName&&a.lastName?a.firstName+' '+a.lastName:'');
   const ini=nm.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase();
   const c=photoCache[phKey(sp,nm)];
   let src='',fb=true;
@@ -392,59 +394,83 @@ function avatar(sp,a){
   }
   const ok=/^https:\/\//.test(src);
   const miss=c&&!c.u&&Date.now()-c.t<PH_MISS_DAYS*864e5;
-  return `<span class="av" data-pn="${esc(nm)}" data-sp="${esc(sp)}">${esc(ini)}${ok?`<img src="${esc(src)}" alt="" loading="lazy" onerror="${fb&&!miss?'avMiss(this)':'this.remove()'}">`:''}</span>`+(!ok&&nm&&!miss?`<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="display:none" onload="avMiss(this,this.previousElementSibling)">`:'');
+  return `<span class="av" data-pn="${esc(nm)}" data-pf="${esc(full)}" data-tm="${esc(tm||'')}" data-sp="${esc(sp)}">${esc(ini)}${ok?`<img src="${esc(src)}" alt="" loading="lazy" onerror="${fb&&!miss?'avMiss(this)':'this.remove()'}">`:''}</span>`+(!ok&&nm&&!miss?`<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="display:none" onload="avMiss(this,this.previousElementSibling)">`:'');
 }
 const phQueue=[];const phWait={};let phBusy=0;
 window.avMiss=function(el,span){
-  span=span||el.parentNode;if(el.parentNode===span)el.remove();else el.remove();
-  if(!span)return;
+  span=span||el.parentNode;el.remove();
+  if(!span||!span.dataset)return;
   const nm=span.dataset.pn,sp=span.dataset.sp;if(!nm)return;
-  findPhoto(sp,nm).then(u=>{if(!u)return;
+  findPhoto(sp,nm,span.dataset.tm||'',span.dataset.pf||'').then(u=>{if(!u)return;
     document.querySelectorAll('.av').forEach(s=>{if(s.dataset.pn===nm&&s.dataset.sp===sp&&!s.querySelector('img')){const i=new Image();i.alt='';i.loading='lazy';i.onerror=()=>i.remove();i.src=u;s.appendChild(i)}})});
 };
-function findPhoto(sp,nm){
+function findPhoto(sp,nm,tm,full){
   const k=phKey(sp,nm),c=photoCache[k];
   if(c&&(c.u||Date.now()-c.t<PH_MISS_DAYS*864e5))return Promise.resolve(c.u||'');
   if(phWait[k])return phWait[k];
-  phWait[k]=new Promise(res=>{phQueue.push({sp,nm,k,res});phNext()});
+  phWait[k]=new Promise(res=>{phQueue.push({sp,nm,tm,full,k,res});phNext()});
   return phWait[k];
 }
 async function phNext(){
   if(phBusy>=2||!phQueue.length)return;
   phBusy++;const job=phQueue.shift();
   let u='';
-  try{u=await phSportsDB(job.sp,job.nm)}catch(e){}
-  if(!u){try{u=await phWiki(job.sp,job.nm)}catch(e){}}
+  try{u=await phSportsDB(job.sp,job.nm,job.tm,job.full)}catch(e){}
+  if(!u){try{u=await phWiki(job.sp,job.nm,job.tm,job.full)}catch(e){}}
   photoCache[job.k]={u,t:Date.now()};
-  const ks=Object.keys(photoCache);if(ks.length>1500)ks.sort((a,b)=>photoCache[a].t-photoCache[b].t).slice(0,300).forEach(x=>delete photoCache[x]);
+  const ks=Object.keys(photoCache);if(ks.length>2000)ks.sort((a,b)=>photoCache[a].t-photoCache[b].t).slice(0,400).forEach(x=>delete photoCache[x]);
   LS.set(PHOTO_KEY,photoCache);
   delete phWait[job.k];job.res(u);
   setTimeout(()=>{phBusy--;phNext()},450);
 }
 const SPORT_DB={futbol:'Soccer',nba:'Basketball',mlb:'Baseball',nfl:'American Football',nhl:'Ice Hockey'};
-async function phSportsDB(sp,nm){
-  const r=await fetch('https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p='+encodeURIComponent(nm.replace(/\s+/g,'_')));
-  if(!r.ok)return '';
-  const j=await r.json();const ps=(j&&(j.player||j.players))||[];
-  const want=norm(nm),sport=SPORT_DB[sp];
-  const p=ps.find(x=>(!sport||x.strSport===sport)&&norm(x.strPlayer)===want)||ps.find(x=>(!sport||x.strSport===sport));
-  const u=p&&(p.strCutout||p.strThumb||p.strRender)||'';
-  return /^https:\/\//.test(u)?u:'';
+/* palabras que identifican a un equipo: "América de Cali" -> america, cali */
+const STOPW=['de','del','la','el','los','las','club','deportivo','fc','cf','sc','sa','atletico','independiente','union','real','city','united','and'];
+const tWords=s=>norm(s).replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!STOPW.includes(w));
+function sameTeam(a,b){const A=tWords(a),B=tWords(b);return A.some(w=>B.includes(w))}
+function nameVariants(nm,full){
+  const out=[];const add=x=>{x=(x||'').trim();if(x&&!out.includes(x))out.push(x)};
+  add(full);add(nm);
+  const w=(full||nm).split(/\s+/);
+  if(w.length>=4)add(w[0]+' '+w[2]);          // Juan Camilo Portilla Pérez -> Juan Portilla
+  if(w.length===3)add(w[0]+' '+w[1]);
+  return out.slice(0,3);
 }
-const WIKI_WORD={futbol:'futbolista',nba:'baloncestista',mlb:'beisbolista',nfl:'fútbol americano',nhl:'hockey'};
-async function phWiki(sp,nm){
-  const last=norm(lastName(nm)).split(' ')[0];
-  for(const lang of ['es','en']){
-    const q=nm+' '+(lang==='es'?WIKI_WORD[sp]||'':({futbol:'footballer',nba:'basketball',mlb:'baseball',nfl:'american football',nhl:'ice hockey'})[sp]||'');
-    const r=await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=200`);
+async function phSportsDB(sp,nm,tm,full){
+  const sport=SPORT_DB[sp];
+  for(const q of nameVariants(nm,full)){
+    const r=await fetch('https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p='+encodeURIComponent(q.replace(/\s+/g,'_')));
     if(!r.ok)continue;
-    const j=await r.json();const pages=Object.values((j.query&&j.query.pages)||{});
-    const pg=pages[0];
-    if(pg&&pg.thumbnail&&pg.thumbnail.source&&norm(pg.title).includes(last))return pg.thumbnail.source;
+    const j=await r.json();const ps=((j&&(j.player||j.players))||[]).filter(x=>!sport||x.strSport===sport);
+    const exact=x=>norm(x.strPlayer)===norm(q)||norm(x.strPlayer)===norm(nm)||(full&&norm(x.strPlayer)===norm(full));
+    // 1) mismo equipo  2) nombre exacto y con nombre + apellido
+    let p=tm&&ps.find(x=>sameTeam(x.strTeam,tm));
+    if(!p&&q.split(/\s+/).length>=2)p=ps.find(exact);
+    const u=p&&(p.strCutout||p.strThumb||p.strRender)||'';
+    if(/^https:\/\//.test(u))return u;
   }
   return '';
 }
-const plRef=(sp,lg,teamId,a)=>esc(JSON.stringify({sp,lg,teamId:teamId?String(teamId):'',id:a&&a.id?String(a.id):'',name:(a&&(a.displayName||a.fullName))||''}));
+const WIKI_WORD={futbol:'futbolista',nba:'baloncestista',mlb:'beisbolista',nfl:'fútbol americano',nhl:'hockey'};
+const WIKI_OK={futbol:/futbol|football|soccer|portero|arquero|guardameta|delantero|centrocampista|defensa/,nba:/balonc|basket/,mlb:/beisbol|baseball/,nfl:/american football|futbol americano/,nhl:/hockey/};
+async function phWiki(sp,nm,tm,full){
+  const base=full||nm;
+  const lastTok=norm(lastName(nm)).split(' ').filter(w=>w.length>2);
+  if(!lastTok.length)return '';
+  for(const lang of ['es','en']){
+    const word=lang==='es'?(WIKI_WORD[sp]||''):({futbol:'footballer',nba:'basketball player',mlb:'baseball player',nfl:'american football player',nhl:'ice hockey player'})[sp]||'';
+    for(const q of [base+' '+(tm||'')+' '+word,base+' '+word]){
+      const r=await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q.trim())}&gsrlimit=4&prop=pageimages|description&piprop=thumbnail&pithumbsize=200`);
+      if(!r.ok)continue;
+      const j=await r.json();
+      const pages=Object.values((j.query&&j.query.pages)||{}).sort((a,b)=>(a.index||0)-(b.index||0));
+      const pg=pages.find(x=>x.thumbnail&&x.thumbnail.source&&lastTok.every(t=>norm(x.title).includes(t))&&(WIKI_OK[sp]||/./).test(norm(x.description||'')));
+      if(pg)return pg.thumbnail.source;
+    }
+  }
+  return '';
+}
+const plRef=(sp,lg,teamId,a,tm)=>esc(JSON.stringify({sp,lg,teamId:teamId?String(teamId):'',tm:tm||'',id:a&&a.id?String(a.id):'',name:(a&&(a.displayName||a.fullName))||'',full:(a&&a.fullName)||''}));
 const lgOf=(sp,slug)=>SPORTS[sp].leagues.find(l=>l[0]===slug);
 
 async function getJSON(url){
@@ -952,7 +978,7 @@ function pitchHTML(m,r){
   const L=teamLines(r);if(!L)return '';
   const plays=p=>{const ps=p.plays||[];let g=0,y=0,rd=0,s=0;ps.forEach(x=>{if(x.scoringPlay&&!x.ownGoal)g++;if(x.yellowCard)y++;if(x.redCard)rd++;if(x.substitution)s++});
     return (g?'<i class="g"></i>'.repeat(Math.min(g,3)):'')+(rd?'<i class="r"></i>':y?'<i class="y"></i>':'')+(p.subbedOut||(s&&p.starter)?'<i class="s">↓</i>':'')};
-  const chip=(p,x,y)=>`<div class="pp" role="button" data-player="${plRef(m.sp,m.lg,r.team&&r.team.id,p.athlete)}" style="left:${x}%;top:${y}%">${avatar(m.sp,p.athlete)}${p.jersey?`<span class="no">${esc(p.jersey)}</span>`:''}<span class="ic2">${plays(p)}</span><span class="nn">${esc(lastName(p.athlete&&p.athlete.displayName))}</span></div>`;
+  const chip=(p,x,y)=>`<div class="pp" role="button" data-player="${plRef(m.sp,m.lg,r.team&&r.team.id,p.athlete,r.team&&r.team.displayName)}" style="left:${x}%;top:${y}%">${avatar(m.sp,p.athlete,r.team&&r.team.displayName)}${p.jersey?`<span class="no">${esc(p.jersey)}</span>`:''}<span class="ic2">${plays(p)}</span><span class="nn">${esc(lastName(p.athlete&&p.athlete.displayName))}</span></div>`;
   let pl='';
   if(L.gk)pl+=chip(L.gk,50,91);
   const n=L.lines.length;
@@ -969,7 +995,7 @@ function lineupHTML(m,d,v){
   let h=`<div class="tsel">${btn('home',H,m.home)}${btn('away',A,m.away)}</div>`;
   const ros=R.roster||[];
   if(!ros.length)return h+emptyBox('Sin alineación todavía','ESPN la publica más o menos una hora antes del partido.');
-  const row=x=>`<div class="pl ph" role="button" data-player="${plRef(m.sp,m.lg,R.team&&R.team.id,x.athlete)}">${avatar(m.sp,x.athlete)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
+  const row=x=>`<div class="pl ph" role="button" data-player="${plRef(m.sp,m.lg,R.team&&R.team.id,x.athlete,R.team&&R.team.displayName)}">${avatar(m.sp,x.athlete,R.team&&R.team.displayName)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
   const pitch=m.sp==='futbol'?pitchHTML(m,R):'';
   const st=ros.filter(p=>p.starter),sb=ros.filter(p=>!p.starter);
   if(pitch)h+=pitch;
@@ -1026,14 +1052,14 @@ function drawTeam(v){
       const groups={};
       R.forEach(p=>{const pos=p.position||{};const k=G?(G[(pos.abbreviation||'').charAt(0)]||'Otros'):(pos.displayName||pos.name||'Jugadores');(groups[k]=groups[k]||[]).push(p)});
       const order=G?['Arqueros','Defensas','Volantes','Delanteros','Otros']:Object.keys(groups);
-      body=order.filter(k=>groups[k]).map(k=>`<h3 class="sec">${esc(k)} <span style="color:var(--mute);font-size:15px">${groups[k].length}</span></h3><div class="box">${groups[k].sort((a,b)=>(+a.jersey||99)-(+b.jersey||99)).map(p=>`<div class="pl ph" role="button" data-player="${plRef(v.sp,v.lg,v.id,p)}">${avatar(v.sp,p)}<span class="nm2"><b>${esc(p.displayName||p.fullName||'')}</b><small>${p.jersey?'#'+esc(p.jersey):''}${p.age?' · '+esc(p.age)+' años':''}${p.citizenship?' · '+esc(p.citizenship):''}</small></span></div>`).join('')}</div>`).join('');
+      body=order.filter(k=>groups[k]).map(k=>`<h3 class="sec">${esc(k)} <span style="color:var(--mute);font-size:15px">${groups[k].length}</span></h3><div class="box">${groups[k].sort((a,b)=>(+a.jersey||99)-(+b.jersey||99)).map(p=>`<div class="pl ph" role="button" data-player="${plRef(v.sp,v.lg,v.id,p,v.name)}">${avatar(v.sp,p,v.name)}<span class="nm2"><b>${esc(p.displayName||p.fullName||'')}</b><small>${p.jersey?'#'+esc(p.jersey):''}${p.age?' · '+esc(p.age)+' años':''}${p.citizenship?' · '+esc(p.citizenship):''}</small></span></div>`).join('')}</div>`).join('');
     }
   }
   $('#shBody').innerHTML=hero+`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-tt="${t[0]}">${t[1]}</button>`).join('')}</div><div class="dbody">${body}</div>`;
 }
 
 /* ----- Ficha del jugador ----- */
-function openPlayer(ref){if(!ref||!ref.name)return;pushView({type:'player',sp:ref.sp,lg:ref.lg,teamId:ref.teamId,id:ref.id,name:ref.name,loaded:false})}
+function openPlayer(ref){if(!ref||!ref.name)return;pushView({type:'player',sp:ref.sp,lg:ref.lg,teamId:ref.teamId,tm:ref.tm||'',id:ref.id,name:ref.name,full:ref.full||'',loaded:false})}
 async function jget(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
 async function loadPlayer(v){
   const P=SPORTS[v.sp].path;
@@ -1041,9 +1067,13 @@ async function loadPlayer(v){
   const ros=v.teamId&&v.lg?jget(`${API}${P}/${v.lg}/teams/${encodeURIComponent(v.teamId)}/roster`).catch(()=>null):Promise.resolve(null);
   const sdb=(async()=>{
     try{
-      const s=await jget('https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p='+encodeURIComponent(v.name.replace(/\s+/g,'_')));
-      const ps=(s&&(s.player||s.players))||[];const sport=SPORT_DB[v.sp];const want=norm(v.name);
-      const p0=ps.find(x=>x.strSport===sport&&norm(x.strPlayer)===want)||ps.find(x=>x.strSport===sport);
+      const sport=SPORT_DB[v.sp];let p0=null;
+      for(const q of nameVariants(v.name,v.full)){
+        const s=await jget('https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p='+encodeURIComponent(q.replace(/\s+/g,'_'))).catch(()=>null);
+        const ps=((s&&(s.player||s.players))||[]).filter(x=>x.strSport===sport);
+        p0=(v.tm&&ps.find(x=>sameTeam(x.strTeam,v.tm)))||(q.split(/\s+/).length>=2&&ps.find(x=>norm(x.strPlayer)===norm(q)))||null;
+        if(p0)break;
+      }
       if(!p0)return null;
       const [full,ft]=await Promise.all([jget('https://www.thesportsdb.com/api/v1/json/123/lookupplayer.php?id='+p0.idPlayer).catch(()=>null),jget('https://www.thesportsdb.com/api/v1/json/123/lookupformerteams.php?id='+p0.idPlayer).catch(()=>null)]);
       const pl=(full&&(full.players||full.player)||[])[0]||p0;
@@ -1053,9 +1083,12 @@ async function loadPlayer(v){
   const wiki=(async()=>{
     try{
       const last=norm(lastName(v.name)).split(' ')[0];
-      const j=await jget(`https://es.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(v.name+' '+(WIKI_WORD[v.sp]||''))}&gsrlimit=1&prop=extracts|pageimages|info&inprop=url&exintro=1&explaintext=1&exsentences=4&piprop=thumbnail&pithumbsize=300`);
-      const pg=Object.values((j.query&&j.query.pages)||{})[0];
-      if(pg&&norm(pg.title).includes(last))return {text:pg.extract||'',img:pg.thumbnail&&pg.thumbnail.source,url:pg.fullurl};
+      for(const q of [(v.full||v.name)+' '+(v.tm||'')+' '+(WIKI_WORD[v.sp]||''),(v.full||v.name)+' '+(WIKI_WORD[v.sp]||'')]){
+        const j=await jget(`https://es.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q.trim())}&gsrlimit=4&prop=extracts|pageimages|info|description&inprop=url&exintro=1&explaintext=1&exsentences=4&piprop=thumbnail&pithumbsize=300`);
+        const pages=Object.values((j.query&&j.query.pages)||{}).sort((a,b)=>(a.index||0)-(b.index||0));
+        const pg=pages.find(x=>norm(x.title).includes(last)&&(WIKI_OK[v.sp]||/./).test(norm((x.description||'')+' '+(x.extract||'').slice(0,200))));
+        if(pg)return {text:pg.extract||'',img:pg.thumbnail&&pg.thumbnail.source,url:pg.fullurl};
+      }
     }catch(e){}
     return null;
   })();
