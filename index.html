@@ -235,6 +235,13 @@ tr.fav td{background:rgba(255,210,63,.08)}
 .pp .ic2 .y{background:#ffd23f}.pp .ic2 .r{background:var(--live)}
 .pp .ic2 .g{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #0d1a15}
 .pp .ic2 .s{width:auto;height:auto;color:#fff;font:700 11px/1 Barlow;background:var(--live);padding:1px 3px;border-radius:4px}
+/* Selector de equipo en alineaciones */
+.tsel{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.tsel button{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--card);border:2px solid transparent;font-weight:700;font-size:15px;min-height:60px}
+.tsel button img{width:38px;height:38px;object-fit:contain;flex:none}
+.tsel button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.tsel button small{display:block;font-weight:600;font-size:12px;color:var(--mute)}
+.tsel button.on{border-color:var(--acc);background:var(--card2)}
 /* Probabilidades */
 .prob{display:flex;height:34px;border-radius:10px;overflow:hidden;margin:6px 0 8px;font:700 14px/34px Barlow,sans-serif;text-align:center}
 .prob div{min-width:34px}
@@ -574,7 +581,7 @@ function drawDetail(v){
   const hasVid=vidList(d).length>0;
   const tabs=[hasPrev&&['pre','Previa'],['res','Resumen'],hasCom&&['nar','Minuto a minuto'],hasVid&&['vid','Videos'],hasStats&&['est','Estadísticas'],hasLU&&['ali','Alineaciones']].filter(Boolean);
   if(!v.tab||!tabs.find(t=>t[0]===v.tab))v.tab=(m.state==='pre'&&hasPrev)?'pre':(m.state==='in'&&hasCom)?'nar':'res';
-  body=v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d):summaryHTML(m,d);
+  body=v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d,v):summaryHTML(m,d);
   $('#shBody').innerHTML=heroHTML(m)+(tabs.length>1?`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-dt="${t[0]}">${t[1]}</button>`).join('')}</div>`:'')+`<div class="dbody">${body}</div>`;
 }
 function oddsHTML(m,d){
@@ -741,41 +748,35 @@ function teamLines(r){
   const lines=[];let i=0;counts.forEach(c=>{lines.push(out.slice(i,i+c).sort((a,b)=>a.sd-b.sd).map(o=>o.p));i+=c});
   return {gk,lines};
 }
-function pitchHTML(m,d){
-  const rs=d.rosters||[];
-  const H=rs.find(r=>r.homeAway==='home')||rs[0],A=rs.find(r=>r.homeAway==='away')||rs[1];
-  if(!H||!A)return '';
-  const lh=teamLines(H),la=teamLines(A);
-  if(!lh||!la)return '';
-  const plays=p=>{const ps=p.plays||[];let g=0,y=0,r=0,s=0;ps.forEach(x=>{if(x.scoringPlay&&!x.ownGoal)g++;if(x.yellowCard)y++;if(x.redCard)r++;if(x.substitution)s++});
-    return (g?'<i class="g"></i>'.repeat(Math.min(g,3)):'')+(r?'<i class="r"></i>':y?'<i class="y"></i>':'')+(p.subbedOut||(s&&p.starter)?'<i class="s">↓</i>':'')};
-  const chip=(p,x,y,aw)=>`<div class="pp${aw?' aw':''}" style="left:${x}%;top:${y}%">${avatar(m.sp,p.athlete)}${p.jersey?`<span class="no">${esc(p.jersey)}</span>`:''}<span class="ic2">${plays(p)}</span><span class="nn">${esc(lastName(p.athlete&&p.athlete.displayName))}</span></div>`;
-  const place=(L,home)=>{let h='';
-    if(L.gk)h+=chip(L.gk,50,home?94:6,!home);
-    const n=L.lines.length;
-    L.lines.forEach((ln,i)=>{const y=home?(83-(i*(26/Math.max(n-1,1)))):(17+(i*(26/Math.max(n-1,1))));
-      ln.forEach((p,j)=>{let x=(j+1)/(ln.length+1)*100;if(!home)x=100-x;h+=chip(p,x,y,!home)})});
-    return h};
+function pitchHTML(m,r){
+  const L=teamLines(r);if(!L)return '';
+  const plays=p=>{const ps=p.plays||[];let g=0,y=0,rd=0,s=0;ps.forEach(x=>{if(x.scoringPlay&&!x.ownGoal)g++;if(x.yellowCard)y++;if(x.redCard)rd++;if(x.substitution)s++});
+    return (g?'<i class="g"></i>'.repeat(Math.min(g,3)):'')+(rd?'<i class="r"></i>':y?'<i class="y"></i>':'')+(p.subbedOut||(s&&p.starter)?'<i class="s">↓</i>':'')};
+  const chip=(p,x,y)=>`<div class="pp" style="left:${x}%;top:${y}%">${avatar(m.sp,p.athlete)}${p.jersey?`<span class="no">${esc(p.jersey)}</span>`:''}<span class="ic2">${plays(p)}</span><span class="nn">${esc(lastName(p.athlete&&p.athlete.displayName))}</span></div>`;
+  let pl='';
+  if(L.gk)pl+=chip(L.gk,50,91);
+  const n=L.lines.length;
+  L.lines.forEach((ln,i)=>{const y=76-(i*(62/Math.max(n-1,1)));ln.forEach((p,j)=>{pl+=chip(p,(j+1)/(ln.length+1)*100,y)})});
   const svg=`<svg viewBox="0 0 68 105" fill="none" stroke="rgba(255,255,255,.55)" stroke-width=".4"><rect x="1.5" y="1.5" width="65" height="102"/><line x1="1.5" y1="52.5" x2="66.5" y2="52.5"/><circle cx="34" cy="52.5" r="9.15"/><circle cx="34" cy="52.5" r=".6" fill="rgba(255,255,255,.55)"/><rect x="13.85" y="1.5" width="40.3" height="16.5"/><rect x="24.85" y="1.5" width="18.3" height="5.5"/><rect x="13.85" y="87" width="40.3" height="16.5"/><rect x="24.85" y="98" width="18.3" height="5.5"/><path d="M26.7 18a9.15 9.15 0 0 0 14.6 0M26.7 87a9.15 9.15 0 0 1 14.6 0"/></svg>`;
-  const tn=(r,top)=>`<div class="pteam" style="${top?'top:8px':'bottom:8px'}">${esc((r.team&&r.team.shortDisplayName)||(r.team&&r.team.displayName)||'')} ${r.formation?`<span>${esc(r.formation)}</span>`:''}</div>`;
-  return `<div class="pitch">${svg}${tn(A,true)}${tn(H,false)}${place(la,false)}${place(lh,true)}</div>`;
+  return `<div class="pitch">${svg}${r.formation?`<div class="pteam" style="top:8px">Formación <span>${esc(r.formation)}</span></div>`:''}${pl}</div>`;
 }
-function lineupHTML(m,d){
-  const pitch=m.sp==='futbol'?pitchHTML(m,d):'';
-  if(pitch){
-    const rs=d.rosters||[];const L=rs.find(r=>r.homeAway==='home')||rs[0]||{},R=rs.find(r=>r!==L)||{};
-    const subs=r=>{const sb=(r.roster||[]).filter(p=>!p.starter);return `<div><h3>${esc((r.team&&r.team.displayName)||'')}</h3>${sb.map(x=>`<div class="pl ph">${avatar(m.sp,x.athlete)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey):''}${x.subbedIn?' · entró':''}</small></span></div>`).join('')||'<p class="note">Sin suplentes</p>'}</div>`};
-    return pitch+`<h3 class="sec">Suplentes</h3><div class="box"><div class="lu">${subs(L)}${subs(R)}</div></div>`;
-  }
+function lineupHTML(m,d,v){
   const rs=d.rosters||[];
-  const L=rs.find(r=>r.homeAway==='home')||rs[0]||{},R=rs.find(r=>r!==L)||{};
-  const col=r=>{const ros=r.roster||[];const st=ros.filter(p=>p.starter),sb=ros.filter(p=>!p.starter);
-    const p=x=>`<div class="pl ph">${avatar(m.sp,x.athlete)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
-    return `<div><h3>${esc((r.team&&r.team.displayName)||'')} ${r.formation?`<span>${esc(r.formation)}</span>`:''}</h3>${st.map(p).join('')}${sb.length?`<h4>Suplentes</h4>${sb.map(p).join('')}`:''}</div>`};
-  return `<div class="box"><div class="lu">${col(L)}${col(R)}</div></div>`;
+  const H=rs.find(r=>r.homeAway==='home')||rs[0]||{},A=rs.find(r=>r.homeAway==='away')||(rs[1]===H?rs[0]:rs[1])||{};
+  const side=(v&&v.lu)==='away'?'away':'home';
+  const R=side==='away'?A:H;
+  const btn=(s,r,t)=>`<button data-lu="${s}" class="${s===side?'on':''}">${img(t.logo||(r.team&&r.team.logos&&r.team.logos[0]&&r.team.logos[0].href))}<span>${esc((r.team&&(r.team.shortDisplayName||r.team.displayName))||t.name)}<small>${s==='home'?'Local':'Visitante'}${r.formation?' · '+esc(r.formation):''}</small></span></button>`;
+  let h=`<div class="tsel">${btn('home',H,m.home)}${btn('away',A,m.away)}</div>`;
+  const ros=R.roster||[];
+  if(!ros.length)return h+emptyBox('Sin alineación todavía','ESPN la publica más o menos una hora antes del partido.');
+  const row=x=>`<div class="pl ph">${avatar(m.sp,x.athlete)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
+  const pitch=m.sp==='futbol'?pitchHTML(m,R):'';
+  const st=ros.filter(p=>p.starter),sb=ros.filter(p=>!p.starter);
+  if(pitch)h+=pitch;
+  else if(st.length)h+=`<h3 class="sec">Titulares</h3><div class="box">${st.map(row).join('')}</div>`;
+  if(sb.length)h+=`<h3 class="sec">Suplentes</h3><div class="box">${sb.map(row).join('')}</div>`;
+  return h;
 }
-
-/* ----- Equipo ----- */
 function openTeam(ref){pushView({type:'team',sp:ref.sp,lg:ref.lg||SPORTS[ref.sp].leagues[0][0],id:String(ref.id),name:ref.name,logo:ref.logo,tab:'par',items:[],roster:null,loaded:false})}
 async function loadTeam(v,force){
   const P=SPORTS[v.sp].path,base=`${API}${P}/${v.lg}/teams/${v.id}`;
@@ -890,6 +891,7 @@ $('#shBody').addEventListener('click',e=>{
     const box=document.createElement('div');box.className='vth';box.appendChild(vid);
     vid.onerror=()=>{if(!x.web)return;const l=document.createElement('a');l.href=x.web;l.target='_blank';l.rel='noopener';l.textContent='Este video no abre aquí. Toque para verlo en ESPN ↗';l.style.cssText='position:absolute;inset:0;display:grid;place-items:center;color:#ffd23f;font-weight:700;text-align:center;padding:20px;background:#000';box.appendChild(l)};
     vb.replaceWith(box);vid.play().catch(()=>{})}return}
+  const lu=e.target.closest('[data-lu]');if(lu&&v.type==='match'){v.lu=lu.dataset.lu;drawDetail(v);return}
   const t=e.target.closest('[data-dt]');if(t){v.tab=t.dataset.dt;drawDetail(v);return}
   const tt=e.target.closest('[data-tt]');if(tt){v.tab=tt.dataset.tt;drawTeam(v);return}
   const f=e.target.closest('[data-follow]');if(f&&v.type==='match'){const m=v.m;const tm=m.home.id===f.dataset.follow?m.home:m.away;toggleFav(m.sp,m.lg,tm);drawDetail(v);return}
