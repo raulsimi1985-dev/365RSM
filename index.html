@@ -185,6 +185,8 @@ tr.fav td{background:rgba(255,210,63,.08)}
 .lu h3 span{color:var(--mute);font-weight:500}
 .pl{display:flex;gap:8px;padding:6px 0;font-size:14px;border-top:1px solid var(--line);align-items:center}
 .av{position:relative;width:44px;height:44px;border-radius:50%;background:var(--card2);border:2px solid var(--line);flex:none;overflow:hidden;display:grid;place-items:center;font:700 15px/1 "Barlow Condensed",sans-serif;color:var(--mute)}
+.av .shirt{width:100%;height:100%;margin-top:2px}
+.pp .av:not(:has(img))~.no{display:none}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;background:var(--card2)}
 .pl.ph{padding:7px 0}
 .pl .nm2{flex:1;min-width:0}
@@ -249,6 +251,7 @@ tr.fav td{background:rgba(255,210,63,.08)}
 [data-player]{cursor:pointer;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .phero{max-width:760px;margin:0 auto;padding:20px 14px 6px;display:flex;gap:16px;align-items:center}
 .phero .big{position:relative;width:104px;height:104px;border-radius:50%;overflow:hidden;background:var(--card2);border:3px solid var(--acc);flex:none;display:grid;place-items:center;font:700 34px/1 "Barlow Condensed",sans-serif;color:var(--mute)}
+.phero .big .shirt{width:80%;height:80%}
 .phero .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top}
 .pbt{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .phero .big{cursor:pointer}
@@ -386,7 +389,17 @@ try{localStorage.removeItem('mv_fotos');localStorage.removeItem('mv_fotos2')}cat
 let photoCache=LS.get(PHOTO_KEY,{});
 const PH_MISS_DAYS=5;
 const phKey=(sp,n)=>sp+'|'+norm(n);
-function avatar(sp,a,tm){
+/* Camiseta con los colores del equipo y el número (cuando no hay foto) */
+const hexOk=c=>/^[0-9a-f]{6}$/i.test(String(c||'').replace('#',''))?'#'+String(c).replace('#',''):'';
+function lum(hx){const n=parseInt(hx.slice(1),16);const r=(n>>16)&255,g=(n>>8)&255,b=n&255;return (0.299*r+0.587*g+0.114*b)/255}
+function shirtSVG(c1,c2,no){
+  c1=hexOk(c1)||'#2f5d4a';c2=hexOk(c2);
+  if(!c2||Math.abs(lum(c1)-lum(c2))<0.25)c2=lum(c1)>0.6?'#111111':'#ffffff';
+  const txt=String(no||'').slice(0,3);
+  return `<svg class="shirt" viewBox="0 0 40 40" aria-hidden="true"><path d="M14 6l-8 4-4 9 6 3 2-4v18h20V18l2 4 6-3-4-9-8-4c-1 3-3.5 4.5-6 4.5S15 9 14 6z" fill="${c1}" stroke="${c2}" stroke-width="1.2" stroke-linejoin="round"/>${txt?`<text x="20" y="29" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="700" font-size="${txt.length>2?10:13}" fill="${c2}">${esc(txt)}</text>`:''}</svg>`;
+}
+function avatar(sp,a,tm,o){
+  o=o||{};
   a=a||{};const nm=a.displayName||a.fullName||'';
   const full=a.fullName&&a.fullName.length>nm.length?a.fullName:(a.firstName&&a.lastName?a.firstName+' '+a.lastName:'');
   const ini=nm.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase();
@@ -402,7 +415,8 @@ function avatar(sp,a,tm){
   }
   const ok=/^https:\/\//.test(src)||/^data:image\//.test(src);
   const miss=mine||c&&!c.u&&Date.now()-c.t<PH_MISS_DAYS*864e5;
-  return `<span class="av" data-pn="${esc(nm)}" data-pf="${esc(full)}" data-tm="${esc(tm||'')}" data-sp="${esc(sp)}">${esc(ini)}${ok?`<img src="${esc(src)}" alt="" loading="lazy" onerror="${fb&&!miss?'avMiss(this)':'this.remove()'}">`:''}</span>`+(!ok&&nm&&!miss?`<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="display:none" onload="avMiss(this,this.previousElementSibling)">`:'');
+  const face=(o.c||o.no)?shirtSVG(o.c,o.c2,o.no):esc(ini);
+  return `<span class="av" data-pn="${esc(nm)}" data-pf="${esc(full)}" data-tm="${esc(tm||'')}" data-sp="${esc(sp)}">${face}${ok?`<img src="${esc(src)}" alt="" loading="lazy" onerror="${fb&&!miss?'avMiss(this)':'this.remove()'}">`:''}</span>`+(!ok&&nm&&!miss?`<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="display:none" onload="avMiss(this,this.previousElementSibling)">`:'');
 }
 const phQueue=[];const phWait={};let phBusy=0;
 window.avMiss=function(el,span){
@@ -486,7 +500,7 @@ async function phWiki(sp,nm,tm,full){
   }
   return null;
 }
-const plRef=(sp,lg,teamId,a,tm)=>esc(JSON.stringify({sp,lg,teamId:teamId?String(teamId):'',tm:tm||'',id:a&&a.id?String(a.id):'',name:(a&&(a.displayName||a.fullName))||'',full:(a&&a.fullName)||''}));
+const plRef=(sp,lg,teamId,a,tm,c,c2)=>esc(JSON.stringify({sp,lg,teamId:teamId?String(teamId):'',tm:tm||'',c:c||'',c2:c2||'',no:(a&&a.jersey)||'',id:a&&a.id?String(a.id):'',name:(a&&(a.displayName||a.fullName))||'',full:(a&&a.fullName)||''}));
 const lgOf=(sp,slug)=>SPORTS[sp].leagues.find(l=>l[0]===slug);
 
 async function getJSON(url){
@@ -994,7 +1008,7 @@ function pitchHTML(m,r){
   const L=teamLines(r);if(!L)return '';
   const plays=p=>{const ps=p.plays||[];let g=0,y=0,rd=0,s=0;ps.forEach(x=>{if(x.scoringPlay&&!x.ownGoal)g++;if(x.yellowCard)y++;if(x.redCard)rd++;if(x.substitution)s++});
     return (g?'<i class="g"></i>'.repeat(Math.min(g,3)):'')+(rd?'<i class="r"></i>':y?'<i class="y"></i>':'')+(p.subbedOut||(s&&p.starter)?'<i class="s">↓</i>':'')};
-  const chip=(p,x,y)=>`<div class="pp" role="button" data-player="${plRef(m.sp,m.lg,r.team&&r.team.id,p.athlete,r.team&&r.team.displayName)}" style="left:${x}%;top:${y}%">${avatar(m.sp,p.athlete,r.team&&r.team.displayName)}${p.jersey?`<span class="no">${esc(p.jersey)}</span>`:''}<span class="ic2">${plays(p)}</span><span class="nn">${esc(lastName(p.athlete&&p.athlete.displayName))}</span></div>`;
+  const chip=(p,x,y)=>`<div class="pp" role="button" data-player="${plRef(m.sp,m.lg,r.team&&r.team.id,{...p.athlete,jersey:p.jersey},r.team&&r.team.displayName,r.team&&r.team.color,r.team&&r.team.alternateColor)}" style="left:${x}%;top:${y}%">${avatar(m.sp,p.athlete,r.team&&r.team.displayName,{c:r.team&&r.team.color,c2:r.team&&r.team.alternateColor,no:p.jersey})}${p.jersey?`<span class="no">${esc(p.jersey)}</span>`:''}<span class="ic2">${plays(p)}</span><span class="nn">${esc(lastName(p.athlete&&p.athlete.displayName))}</span></div>`;
   let pl='';
   if(L.gk)pl+=chip(L.gk,50,91);
   const n=L.lines.length;
@@ -1011,7 +1025,7 @@ function lineupHTML(m,d,v){
   let h=`<div class="tsel">${btn('home',H,m.home)}${btn('away',A,m.away)}</div>`;
   const ros=R.roster||[];
   if(!ros.length)return h+emptyBox('Sin alineación todavía','ESPN la publica más o menos una hora antes del partido.');
-  const row=x=>`<div class="pl ph" role="button" data-player="${plRef(m.sp,m.lg,R.team&&R.team.id,x.athlete,R.team&&R.team.displayName)}">${avatar(m.sp,x.athlete,R.team&&R.team.displayName)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
+  const row=x=>`<div class="pl ph" role="button" data-player="${plRef(m.sp,m.lg,R.team&&R.team.id,{...x.athlete,jersey:x.jersey},R.team&&R.team.displayName,R.team&&R.team.color,R.team&&R.team.alternateColor)}">${avatar(m.sp,x.athlete,R.team&&R.team.displayName,{c:R.team&&R.team.color,c2:R.team&&R.team.alternateColor,no:x.jersey})}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
   const pitch=m.sp==='futbol'?pitchHTML(m,R):'';
   const st=ros.filter(p=>p.starter),sb=ros.filter(p=>!p.starter);
   if(pitch)h+=`<p class="note">Toque un jugador para ver su ficha. Déjelo presionado para ponerle foto.</p>`+pitch;
@@ -1036,7 +1050,7 @@ async function loadTeam(v,force){
   const s1=res[0]&&res[0][1],s2=res[1]&&res[1][1];
   const seen={},items=[];
   res.forEach(x=>{if(!x)return;const [r,s]=x;if(!s)return;
-    if(s.team&&r===lgRow){if(!v.logo)v.logo=s.team.logo||(s.team.logos&&s.team.logos[0]&&s.team.logos[0].href)||'';if(s.team.displayName)v.name=s.team.displayName}
+    if(s.team&&r===lgRow){if(!v.logo)v.logo=s.team.logo||(s.team.logos&&s.team.logos[0]&&s.team.logos[0].href)||'';if(s.team.displayName)v.name=s.team.displayName;if(s.team.color){v.color=s.team.color;v.color2=s.team.alternateColor}}
     (s.events||[]).forEach(e=>{if(seen[e.id])return;seen[e.id]=1;const m=parseEvent(e,r,v.sp);m.lg=r[0];m.lgName=r[1]||m.lgName;items.push(m)})});
   v.items=items;
   let ath=(ro&&ro.athletes)||[];if(ath[0]&&ath[0].items)ath=ath.flatMap(g=>g.items||[]);
@@ -1068,14 +1082,14 @@ function drawTeam(v){
       const groups={};
       R.forEach(p=>{const pos=p.position||{};const k=G?(G[(pos.abbreviation||'').charAt(0)]||'Otros'):(pos.displayName||pos.name||'Jugadores');(groups[k]=groups[k]||[]).push(p)});
       const order=G?['Arqueros','Defensas','Volantes','Delanteros','Otros']:Object.keys(groups);
-      body=order.filter(k=>groups[k]).map(k=>`<h3 class="sec">${esc(k)} <span style="color:var(--mute);font-size:15px">${groups[k].length}</span></h3><div class="box">${groups[k].sort((a,b)=>(+a.jersey||99)-(+b.jersey||99)).map(p=>`<div class="pl ph" role="button" data-player="${plRef(v.sp,v.lg,v.id,p,v.name)}">${avatar(v.sp,p,v.name)}<span class="nm2"><b>${esc(p.displayName||p.fullName||'')}</b><small>${p.jersey?'#'+esc(p.jersey):''}${p.age?' · '+esc(p.age)+' años':''}${p.citizenship?' · '+esc(p.citizenship):''}</small></span></div>`).join('')}</div>`).join('');
+      body=order.filter(k=>groups[k]).map(k=>`<h3 class="sec">${esc(k)} <span style="color:var(--mute);font-size:15px">${groups[k].length}</span></h3><div class="box">${groups[k].sort((a,b)=>(+a.jersey||99)-(+b.jersey||99)).map(p=>`<div class="pl ph" role="button" data-player="${plRef(v.sp,v.lg,v.id,p,v.name,v.color,v.color2)}">${avatar(v.sp,p,v.name,{c:v.color,c2:v.color2,no:p.jersey})}<span class="nm2"><b>${esc(p.displayName||p.fullName||'')}</b><small>${p.jersey?'#'+esc(p.jersey):''}${p.age?' · '+esc(p.age)+' años':''}${p.citizenship?' · '+esc(p.citizenship):''}</small></span></div>`).join('')}</div>`).join('');
     }
   }
   $('#shBody').innerHTML=hero+`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-tt="${t[0]}">${t[1]}</button>`).join('')}</div><div class="dbody">${body}</div>`;
 }
 
 /* ----- Ficha del jugador ----- */
-function openPlayer(ref){if(!ref||!ref.name)return;pushView({type:'player',sp:ref.sp,lg:ref.lg,teamId:ref.teamId,tm:ref.tm||'',id:ref.id,name:ref.name,full:ref.full||'',loaded:false})}
+function openPlayer(ref){if(!ref||!ref.name)return;pushView({type:'player',sp:ref.sp,lg:ref.lg,teamId:ref.teamId,tm:ref.tm||'',c:ref.c||'',c2:ref.c2||'',no:ref.no||'',id:ref.id,name:ref.name,full:ref.full||'',loaded:false})}
 async function jget(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
 async function loadPlayer(v){
   const P=SPORTS[v.sp].path;
@@ -1146,7 +1160,7 @@ function drawPlayer(v){
   const pos=(A.position&&A.position.displayName)||(R.position&&R.position.displayName)||SP.strPosition||'';
   const jersey=A.jersey||R.jersey||SP.strNumber||'';
   const photoBtns=`<div class="pbt"><button class="follow" data-setph="1">${mine?'Cambiar foto':'Poner foto'}</button>${mine?'<button class="follow" data-delph="1">Quitar</button>':''}</div>`;
-  const hero=`<div class="phero"><div class="big" role="button" data-setph="1" aria-label="Poner foto">${esc(ini)}${photo?`<img src="${esc(photo)}" alt="" onerror="this.remove()">`:''}</div><div><h2>${esc(nm)}</h2>${team.displayName||SP.strTeam?`<div class="pt">${tLogo?img(tLogo):''}${esc(team.displayName||SP.strTeam)}</div>`:''}<div class="pt" style="margin-top:4px">${esc([pos,jersey?'#'+jersey:''].filter(Boolean).join(' · '))}</div>${photoBtns}</div></div>`;
+  const hero=`<div class="phero"><div class="big" role="button" data-setph="1" aria-label="Poner foto">${(v.c||v.no||jersey)?shirtSVG(v.c,v.c2,jersey||v.no):esc(ini)}${photo?`<img src="${esc(photo)}" alt="" onerror="this.remove()">`:''}</div><div><h2>${esc(nm)}</h2>${team.displayName||SP.strTeam?`<div class="pt">${tLogo?img(tLogo):''}${esc(team.displayName||SP.strTeam)}</div>`:''}<div class="pt" style="margin-top:4px">${esc([pos,jersey?'#'+jersey:''].filter(Boolean).join(' · '))}</div>${photoBtns}</div></div>`;
   if(!v.loaded){$('#shBody').innerHTML=hero+`<div class="dbody">${skel(3)}</div>`;return}
   // Datos personales
   const age=E.age||A.age||R.age||'';
