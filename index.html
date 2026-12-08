@@ -181,6 +181,12 @@ tr.fav td{background:rgba(255,210,63,.08)}
 .lu h3{margin:4px 0 8px;font-size:15px}
 .lu h3 span{color:var(--mute);font-weight:500}
 .pl{display:flex;gap:8px;padding:6px 0;font-size:14px;border-top:1px solid var(--line);align-items:center}
+.av{position:relative;width:44px;height:44px;border-radius:50%;background:var(--card2);border:2px solid var(--line);flex:none;overflow:hidden;display:grid;place-items:center;font:700 15px/1 "Barlow Condensed",sans-serif;color:var(--mute)}
+.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;background:var(--card2)}
+.pl.ph{padding:7px 0}
+.pl .nm2{flex:1;min-width:0}
+.pl .nm2 b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl .nm2 small{color:var(--mute);font-size:12.5px}
 .pl .j{width:26px;text-align:right;color:var(--mute);font-family:"Barlow Condensed",sans-serif;font-weight:700;flex:none}
 .pl .p{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl .pos{color:var(--mute);font-size:12px;white-space:nowrap}
@@ -285,6 +291,15 @@ const hhmm=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleTimeString('
 const dmy=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('es-CO',{day:'numeric',month:'short'}).replace('.','')};
 const dmyy=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'2-digit'}).replace('.','')};
 const img=(src,alt)=>src&&/^https:\/\//.test(src)?`<img src="${esc(src)}" alt="${esc(alt||'')}" loading="lazy" onerror="this.style.visibility='hidden'">`:'<img alt="" style="visibility:hidden">';
+const HS={futbol:'soccer',nba:'nba',mlb:'mlb',nfl:'nfl',nhl:'nhl'};
+function avatar(sp,a){
+  a=a||{};const nm=a.displayName||a.fullName||'';
+  const ini=nm.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase();
+  let src=(a.headshot&&(a.headshot.href||a.headshot))||'';
+  if(typeof src!=='string')src='';
+  if(!src&&a.id&&HS[sp])src=`https://a.espncdn.com/i/headshots/${HS[sp]}/players/full/${encodeURIComponent(a.id)}.png`;
+  return `<span class="av">${esc(ini)}${/^https:\/\//.test(src)?`<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`;
+}
 const lgOf=(sp,slug)=>SPORTS[sp].leagues.find(l=>l[0]===slug);
 
 async function getJSON(url){
@@ -647,7 +662,7 @@ function lineupHTML(m,d){
   const rs=d.rosters||[];
   const L=rs.find(r=>r.homeAway==='home')||rs[0]||{},R=rs.find(r=>r!==L)||{};
   const col=r=>{const ros=r.roster||[];const st=ros.filter(p=>p.starter),sb=ros.filter(p=>!p.starter);
-    const p=x=>`<div class="pl"><span class="j">${esc(x.jersey||'')}</span><span class="p">${esc((x.athlete&&x.athlete.displayName)||'')}</span><span class="pos">${esc((x.position&&x.position.abbreviation)||'')}</span></div>`;
+    const p=x=>`<div class="pl ph">${avatar(m.sp,x.athlete)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
     return `<div><h3>${esc((r.team&&r.team.displayName)||'')} ${r.formation?`<span>${esc(r.formation)}</span>`:''}</h3>${st.map(p).join('')}${sb.length?`<h4>Suplentes</h4>${sb.map(p).join('')}`:''}</div>`};
   return `<div class="box"><div class="lu">${col(L)}${col(R)}</div></div>`;
 }
@@ -695,7 +710,7 @@ function drawTeam(v){
       const groups={};
       R.forEach(p=>{const pos=p.position||{};const k=G?(G[(pos.abbreviation||'').charAt(0)]||'Otros'):(pos.displayName||pos.name||'Jugadores');(groups[k]=groups[k]||[]).push(p)});
       const order=G?['Arqueros','Defensas','Volantes','Delanteros','Otros']:Object.keys(groups);
-      body=order.filter(k=>groups[k]).map(k=>`<h3 class="sec">${esc(k)} <span style="color:var(--mute);font-size:15px">${groups[k].length}</span></h3><div class="box">${groups[k].sort((a,b)=>(+a.jersey||99)-(+b.jersey||99)).map(p=>`<div class="pl"><span class="j">${esc(p.jersey||'')}</span><span class="p">${esc(p.displayName||p.fullName||'')}</span><span class="pos">${p.age?esc(p.age)+' años':''}${p.citizenship?' · '+esc(p.citizenship):''}</span></div>`).join('')}</div>`).join('');
+      body=order.filter(k=>groups[k]).map(k=>`<h3 class="sec">${esc(k)} <span style="color:var(--mute);font-size:15px">${groups[k].length}</span></h3><div class="box">${groups[k].sort((a,b)=>(+a.jersey||99)-(+b.jersey||99)).map(p=>`<div class="pl ph">${avatar(v.sp,p)}<span class="nm2"><b>${esc(p.displayName||p.fullName||'')}</b><small>${p.jersey?'#'+esc(p.jersey):''}${p.age?' · '+esc(p.age)+' años':''}${p.citizenship?' · '+esc(p.citizenship):''}</small></span></div>`).join('')}</div>`).join('');
     }
   }
   $('#shBody').innerHTML=hero+`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-tt="${t[0]}">${t[1]}</button>`).join('')}</div><div class="dbody">${body}</div>`;
