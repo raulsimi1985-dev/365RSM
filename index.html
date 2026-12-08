@@ -35,8 +35,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 @media(max-width:420px){.upd{display:none}}
 .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--card);flex:none}
 .ic svg{width:22px;height:22px}
-.rfb{flex:none;height:44px;padding:0 14px;border-radius:22px;background:var(--acc);color:#1a1400;font-weight:700;font-size:15px;display:flex;align-items:center;gap:6px}
-.rfb svg{width:18px;height:18px}
+.rfb{flex:none;height:46px;padding:0 14px 0 12px;border-radius:22px;background:var(--acc);color:#1a1400;font-weight:700;font-size:15px;display:flex;align-items:center;gap:6px}
+.rfb svg{width:18px;height:18px;flex:none}
+.rt{display:grid;line-height:1.05;text-align:left}
+.rt b{font-size:15px}.rt small{font-size:11.5px;font-weight:600;opacity:.75;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rfb.flash{animation:fl .8s}@keyframes fl{0%{box-shadow:0 0 0 0 rgba(255,210,63,.8)}100%{box-shadow:0 0 0 12px rgba(255,210,63,0)}}
 .rfb:active{transform:scale(.96)}
 @media(max-width:420px){.bar h1{font-size:22px}.bar{gap:6px}}
 @media(max-width:400px){.bar h1 b{display:none}}
@@ -57,9 +60,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 <header class="top">
   <div class="bar">
     <h1>Marcadores <b>en Vivo</b></h1>
-    <span class="upd" id="upd"></span>
     <button class="ic" id="searchBtn" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-    <button class="rfb" id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>Actualizar</button>
+    <button class="rfb" id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg><span class="rt"><b>Actualizar</b><small id="upd">cargando…</small></span></button>
   </div>
   <nav class="scroll sports" id="sports"></nav>
   <div class="scroll dates" id="dates"></div>
@@ -269,7 +271,7 @@ const lgOf=(sp,slug)=>SPORTS[sp].leagues.find(l=>l[0]===slug);
 
 async function getJSON(url){
   const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),12000);
-  try{const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}
+  try{const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();lastLoad=Date.now();setUpd();return j}finally{clearTimeout(t)}
 }
 
 /* ---------- Datos ---------- */
@@ -382,7 +384,8 @@ function drawDates(){
   $('#sports').style.display=S.tab==='favoritos'?'none':'';
 }
 function drawTabs(){document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.t===S.tab))}
-function setUpd(){$('#upd').textContent=lastLoad?'Act. '+new Date(lastLoad).toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit'}):''}
+let updT=0;function setUpd(){if(!lastLoad)return;const el=$('#upd');el.textContent=new Date(lastLoad).toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit',second:'2-digit'});
+  clearTimeout(updT);updT=setTimeout(()=>{const b=$('#refresh');b.classList.remove('flash');void b.offsetWidth;b.classList.add('flash')},300)}
 
 async function render(force){
   drawTabs();drawDates();
@@ -400,7 +403,7 @@ async function renderMatches(v,force){
     if(sp!==S.sport||off!==S.off||S.tab!=='partidos')return;
     const live=ms.filter(m=>m.state==='in').length;
     if(S.liveOnly)ms=ms.filter(m=>m.state==='in');
-    const tools=`<div class="tools"><span class="sum">${live?live+' en vivo · ':''}${ms.length} ${ms.length===1?'partido':'partidos'}${lastLoad?' · act. '+esc(hhmm(new Date(lastLoad).toISOString())):''}</span>${off===0?`<button class="chip${S.liveOnly?' on':''}" id="liveOnly">Solo en vivo</button>`:''}</div>`;
+    const tools=`<div class="tools"><span class="sum">${live?live+' en vivo · ':''}${ms.length} ${ms.length===1?'partido':'partidos'}</span>${off===0?`<button class="chip${S.liveOnly?' on':''}" id="liveOnly">Solo en vivo</button>`:''}</div>`;
     v.innerHTML=tools+(ms.length?listHTML(ms):emptyBox(S.liveOnly?'No hay partidos en vivo ahora':'No hay partidos este día','Pruebe con otra fecha u otro deporte.'));
   }catch(e){if(S.tab==='partidos')v.innerHTML=netErr()}
   finally{spin(false);setUpd()}
