@@ -246,10 +246,12 @@ tr.fav td{background:rgba(255,210,63,.08)}
 .tsel button small{display:block;font-weight:600;font-size:12px;color:var(--mute)}
 .tsel button.on{border-color:var(--acc);background:var(--card2)}
 /* Ficha del jugador */
-[data-player]{cursor:pointer}
+[data-player]{cursor:pointer;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .phero{max-width:760px;margin:0 auto;padding:20px 14px 6px;display:flex;gap:16px;align-items:center}
 .phero .big{position:relative;width:104px;height:104px;border-radius:50%;overflow:hidden;background:var(--card2);border:3px solid var(--acc);flex:none;display:grid;place-items:center;font:700 34px/1 "Barlow Condensed",sans-serif;color:var(--mute)}
 .phero .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top}
+.pbt{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.phero .big{cursor:pointer}
 .phero h2{margin:0 0 4px;font:700 28px/1.05 "Barlow Condensed",sans-serif}
 .phero .pt{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px;font-weight:600}
 .phero .pt img{width:22px;height:22px;object-fit:contain}
@@ -375,6 +377,10 @@ const dmyy=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('
 const img=(src,alt)=>src&&/^https:\/\//.test(src)?`<img src="${esc(src)}" alt="${esc(alt||'')}" loading="lazy" onerror="this.style.visibility='hidden'">`:'<img alt="" style="visibility:hidden">';
 const HS={futbol:'soccer',nba:'nba',mlb:'mlb',nfl:'nfl',nhl:'nhl'};
 /* Fotos de jugadores: 1) ESPN  2) TheSportsDB  3) Wikipedia (solo si es futbolista y del mismo equipo/país). Se guardan en el celular. */
+/* Fotos que el usuario pone a mano: mandan sobre todas las demás */
+const MY_KEY='mv_misfotos';
+let myPhotos=LS.get(MY_KEY,{});
+const myPhoto=(sp,n)=>{const u=myPhotos[phKey(sp,n)];return typeof u==='string'&&/^data:image\//.test(u)?u:''};
 const PHOTO_KEY='mv_fotos3';
 try{localStorage.removeItem('mv_fotos');localStorage.removeItem('mv_fotos2')}catch(e){}
 let photoCache=LS.get(PHOTO_KEY,{});
@@ -386,14 +392,16 @@ function avatar(sp,a,tm){
   const ini=nm.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase();
   const c=photoCache[phKey(sp,nm)];
   let src='',fb=true;
-  if(c&&c.u){src=c.u;fb=false}
+  const mine=myPhoto(sp,nm);
+  if(mine){src=mine;fb=false}
+  else if(c&&c.u){src=c.u;fb=false}
   else{
     src=(a.headshot&&(a.headshot.href||a.headshot))||'';
     if(typeof src!=='string')src='';
     if(!src&&a.id&&HS[sp])src=`https://a.espncdn.com/i/headshots/${HS[sp]}/players/full/${encodeURIComponent(a.id)}.png`;
   }
-  const ok=/^https:\/\//.test(src);
-  const miss=c&&!c.u&&Date.now()-c.t<PH_MISS_DAYS*864e5;
+  const ok=/^https:\/\//.test(src)||/^data:image\//.test(src);
+  const miss=mine||c&&!c.u&&Date.now()-c.t<PH_MISS_DAYS*864e5;
   return `<span class="av" data-pn="${esc(nm)}" data-pf="${esc(full)}" data-tm="${esc(tm||'')}" data-sp="${esc(sp)}">${esc(ini)}${ok?`<img src="${esc(src)}" alt="" loading="lazy" onerror="${fb&&!miss?'avMiss(this)':'this.remove()'}">`:''}</span>`+(!ok&&nm&&!miss?`<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="display:none" onload="avMiss(this,this.previousElementSibling)">`:'');
 }
 const phQueue=[];const phWait={};let phBusy=0;
@@ -1006,7 +1014,7 @@ function lineupHTML(m,d,v){
   const row=x=>`<div class="pl ph" role="button" data-player="${plRef(m.sp,m.lg,R.team&&R.team.id,x.athlete,R.team&&R.team.displayName)}">${avatar(m.sp,x.athlete,R.team&&R.team.displayName)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey)+' · ':''}${esc((x.position&&(x.position.displayName||({G:'Arquero',D:'Defensa',M:'Volante',F:'Delantero'})[(x.position.abbreviation||'').charAt(0)]||x.position.abbreviation))||'')}${x.subbedIn?' · entró':''}${x.subbedOut?' · salió':''}</small></span></div>`;
   const pitch=m.sp==='futbol'?pitchHTML(m,R):'';
   const st=ros.filter(p=>p.starter),sb=ros.filter(p=>!p.starter);
-  if(pitch)h+=pitch;
+  if(pitch)h+=`<p class="note">Toque un jugador para ver su ficha. Déjelo presionado para ponerle foto.</p>`+pitch;
   else if(st.length)h+=`<h3 class="sec">Titulares</h3><div class="box">${st.map(row).join('')}</div>`;
   if(sb.length)h+=`<h3 class="sec">Suplentes</h3><div class="box">${sb.map(row).join('')}</div>`;
   return h;
@@ -1131,12 +1139,14 @@ function drawPlayer(v){
   const A=(v.espn&&v.espn.athlete)||{};const E=v.espn||{};const R=v.ra||{};const SP=(v.sdb&&v.sdb.p)||{};
   const cached=photoCache[phKey(v.sp,nm)];
   const cOk=cached&&cached.u&&(!v.dobY||!cached.y||cached.y===v.dobY);
-  const photo=[SP.strCutout,SP.strThumb,cOk&&cached.u,v.wiki&&v.wiki.img].find(u=>u&&/^https:\/\//.test(u))||(v.id&&HS[v.sp]?`https://a.espncdn.com/i/headshots/${HS[v.sp]}/players/full/${encodeURIComponent(v.id)}.png`:'');
+  const mine=myPhoto(v.sp,nm);
+  const photo=mine||[SP.strCutout,SP.strThumb,cOk&&cached.u,v.wiki&&v.wiki.img].find(u=>u&&/^https:\/\//.test(u))||(v.id&&HS[v.sp]?`https://a.espncdn.com/i/headshots/${HS[v.sp]}/players/full/${encodeURIComponent(v.id)}.png`:'');
   const team=A.team||{};
   const tLogo=(team.logos&&team.logos[0]&&team.logos[0].href)||team.logo||'';
   const pos=(A.position&&A.position.displayName)||(R.position&&R.position.displayName)||SP.strPosition||'';
   const jersey=A.jersey||R.jersey||SP.strNumber||'';
-  const hero=`<div class="phero"><div class="big">${esc(ini)}${photo?`<img src="${esc(photo)}" alt="" onerror="this.remove()">`:''}</div><div><h2>${esc(nm)}</h2>${team.displayName||SP.strTeam?`<div class="pt">${tLogo?img(tLogo):''}${esc(team.displayName||SP.strTeam)}</div>`:''}<div class="pt" style="margin-top:4px">${esc([pos,jersey?'#'+jersey:''].filter(Boolean).join(' · '))}</div></div></div>`;
+  const photoBtns=`<div class="pbt"><button class="follow" data-setph="1">${mine?'Cambiar foto':'Poner foto'}</button>${mine?'<button class="follow" data-delph="1">Quitar</button>':''}</div>`;
+  const hero=`<div class="phero"><div class="big" role="button" data-setph="1" aria-label="Poner foto">${esc(ini)}${photo?`<img src="${esc(photo)}" alt="" onerror="this.remove()">`:''}</div><div><h2>${esc(nm)}</h2>${team.displayName||SP.strTeam?`<div class="pt">${tLogo?img(tLogo):''}${esc(team.displayName||SP.strTeam)}</div>`:''}<div class="pt" style="margin-top:4px">${esc([pos,jersey?'#'+jersey:''].filter(Boolean).join(' · '))}</div>${photoBtns}</div></div>`;
   if(!v.loaded){$('#shBody').innerHTML=hero+`<div class="dbody">${skel(3)}</div>`;return}
   // Datos personales
   const age=E.age||A.age||R.age||'';
@@ -1215,6 +1225,41 @@ function spin(on){busy=on;$('#refresh').classList.toggle('spin',on)}
 $('#sports').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;S.sport=b.dataset.s;LS.set('mv_sport',S.sport);S.liveOnly=false;drawSports();render(false)});
 $('#dates').addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(!b)return;S.off=+b.dataset.o;S.liveOnly=false;render(false)});
 $('#tabbar').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;S.tab=b.dataset.t;window.scrollTo(0,0);render(false)});
+/* Escoger foto de la galería, recortarla en cuadrado y guardarla (pequeña para que quepan muchas) */
+function pickPhoto(sp,name,after){
+  const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
+  inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;
+    const url=URL.createObjectURL(f);const im=new Image();
+    im.onload=()=>{
+      const S=140,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');
+      const side=Math.min(im.width,im.height);const sx=(im.width-side)/2;const sy=im.height>im.width?0:(im.height-side)/2; // cara: parte de arriba
+      x.drawImage(im,sx,sy,side,side,0,0,S,S);URL.revokeObjectURL(url);
+      const data=c.toDataURL('image/jpeg',0.78);
+      myPhotos[phKey(sp,name)]=data;
+      try{localStorage.setItem(MY_KEY,JSON.stringify(myPhotos));toast('Foto guardada')}
+      catch(e){delete myPhotos[phKey(sp,name)];toast('No hay espacio para más fotos');return}
+      refreshPhoto(sp,name);if(after)after();
+    };
+    im.onerror=()=>{URL.revokeObjectURL(url);toast('No se pudo abrir esa imagen')};
+    im.src=url;};
+  inp.click();
+}
+function refreshPhoto(sp,name){
+  const u=myPhoto(sp,name);
+  document.querySelectorAll('.av').forEach(s=>{if(s.dataset.pn===name&&s.dataset.sp===sp){const old=s.querySelector('img');if(old)old.remove();if(u){const i=new Image();i.alt='';i.src=u;s.appendChild(i)}}});
+}
+/* Dejar presionado un jugador (en la cancha o en una lista) para ponerle foto */
+{let lpT=0,lpEl=null,lpFired=false,sx=0,sy=0;
+  const target=e=>e.target.closest&&e.target.closest('[data-player]');
+  document.addEventListener('pointerdown',e=>{const el=target(e);if(!el)return;lpEl=el;lpFired=false;sx=e.clientX;sy=e.clientY;clearTimeout(lpT);
+    lpT=setTimeout(()=>{lpFired=true;try{navigator.vibrate&&navigator.vibrate(30)}catch(err){};el.style.opacity='.6'},550)});
+  document.addEventListener('pointermove',e=>{if(lpEl&&Math.hypot(e.clientX-sx,e.clientY-sy)>12){clearTimeout(lpT);lpEl=null}});
+  document.addEventListener('pointercancel',()=>{clearTimeout(lpT);if(lpEl)lpEl.style.opacity='';lpEl=null});
+  document.addEventListener('pointerup',e=>{clearTimeout(lpT);const el=lpEl;lpEl=null;if(!el)return;el.style.opacity='';
+    if(lpFired){e.preventDefault();window.__noClick=Date.now();try{const r=JSON.parse(el.dataset.player);pickPhoto(r.sp,r.name)}catch(err){}}});
+  document.addEventListener('click',e=>{if(window.__noClick&&Date.now()-window.__noClick<700){e.stopPropagation();e.preventDefault();window.__noClick=0}},true);
+  document.addEventListener('contextmenu',e=>{if(target(e))e.preventDefault()});
+}
 let toastT;function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),2200)}
 $('#refresh').addEventListener('click',async()=>{
   if(busy)return;
@@ -1246,6 +1291,8 @@ $('#shBody').addEventListener('click',e=>{
     const box=document.createElement('div');box.className='vth';box.appendChild(vid);
     vid.onerror=()=>{if(!x.web)return;const l=document.createElement('a');l.href=x.web;l.target='_blank';l.rel='noopener';l.textContent='Este video no abre aquí. Toque para verlo en ESPN ↗';l.style.cssText='position:absolute;inset:0;display:grid;place-items:center;color:#ffd23f;font-weight:700;text-align:center;padding:20px;background:#000';box.appendChild(l)};
     vb.replaceWith(box);vid.play().catch(()=>{})}return}
+  const sp_=e.target.closest('[data-setph]');if(sp_&&v.type==='player'){pickPhoto(v.sp,v.name,()=>{if(topV()===v)drawPlayer(v)});return}
+  if(e.target.closest('[data-delph]')&&v.type==='player'){delete myPhotos[phKey(v.sp,v.name)];LS.set(MY_KEY,myPhotos);refreshPhoto(v.sp,v.name);drawPlayer(v);toast('Foto quitada');return}
   const pm=e.target.closest('[data-pm]');if(pm&&v.type==='match'){const x=prevMs[+pm.dataset.pm];if(x&&x.id&&x.id!==v.m.id)openMatch({...x,home:{...x.home},away:{...x.away}});return}
   const pl=e.target.closest('[data-player]');if(pl){try{openPlayer(JSON.parse(pl.dataset.player))}catch(err){}return}
   const lu=e.target.closest('[data-lu]');if(lu&&v.type==='match'){v.lu=lu.dataset.lu;drawDetail(v);return}
