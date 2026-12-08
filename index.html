@@ -35,6 +35,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 @media(max-width:420px){.upd{display:none}}
 .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--card);flex:none}
 .ic svg{width:22px;height:22px}
+.rfb{flex:none;height:44px;padding:0 14px;border-radius:22px;background:var(--acc);color:#1a1400;font-weight:700;font-size:15px;display:flex;align-items:center;gap:6px}
+.rfb svg{width:18px;height:18px}
+.rfb:active{transform:scale(.96)}
+@media(max-width:420px){.bar h1{font-size:22px}.bar{gap:6px}}
+@media(max-width:400px){.bar h1 b{display:none}}
+.bar h1{overflow:hidden;text-overflow:ellipsis}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;z-index:20;background:var(--ink);color:#0d1a15;font-weight:600;font-size:14px;padding:10px 16px;border-radius:22px;transition:.25s;pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1;transform:translate(-50%,0)}
 .spin svg{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 .chip{flex:none;height:38px;padding:0 15px;border-radius:19px;background:var(--card);color:var(--mute);font-weight:600;font-size:15px;white-space:nowrap}
 .chip.on{background:var(--acc);color:#1a1400}
@@ -51,7 +59,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
     <h1>Marcadores <b>en Vivo</b></h1>
     <span class="upd" id="upd"></span>
     <button class="ic" id="searchBtn" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-    <button class="ic" id="refresh" aria-label="Actualizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
+    <button class="rfb" id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>Actualizar</button>
   </div>
   <nav class="scroll sports" id="sports"></nav>
   <div class="scroll dates" id="dates"></div>
@@ -97,6 +105,7 @@ main{max-width:760px;margin:0 auto;padding:12px 12px 20px}
 .form{display:flex;gap:4px}
 </style>
 <main id="view"></main>
+<div class="toast" id="toast" role="status"></div>
 
 <style>
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(3,1fr);background:#0a1511;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
@@ -260,7 +269,7 @@ const lgOf=(sp,slug)=>SPORTS[sp].leagues.find(l=>l[0]===slug);
 
 async function getJSON(url){
   const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),12000);
-  try{const r=await fetch(url,{signal:ctl.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}
+  try{const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}
 }
 
 /* ---------- Datos ---------- */
@@ -391,7 +400,7 @@ async function renderMatches(v,force){
     if(sp!==S.sport||off!==S.off||S.tab!=='partidos')return;
     const live=ms.filter(m=>m.state==='in').length;
     if(S.liveOnly)ms=ms.filter(m=>m.state==='in');
-    const tools=`<div class="tools"><span class="sum">${live?live+' en vivo · ':''}${ms.length} ${ms.length===1?'partido':'partidos'}</span>${off===0?`<button class="chip${S.liveOnly?' on':''}" id="liveOnly">Solo en vivo</button>`:''}</div>`;
+    const tools=`<div class="tools"><span class="sum">${live?live+' en vivo · ':''}${ms.length} ${ms.length===1?'partido':'partidos'}${lastLoad?' · act. '+esc(hhmm(new Date(lastLoad).toISOString())):''}</span>${off===0?`<button class="chip${S.liveOnly?' on':''}" id="liveOnly">Solo en vivo</button>`:''}</div>`;
     v.innerHTML=tools+(ms.length?listHTML(ms):emptyBox(S.liveOnly?'No hay partidos en vivo ahora':'No hay partidos este día','Pruebe con otra fecha u otro deporte.'));
   }catch(e){if(S.tab==='partidos')v.innerHTML=netErr()}
   finally{spin(false);setUpd()}
@@ -680,7 +689,19 @@ function spin(on){busy=on;$('#refresh').classList.toggle('spin',on)}
 $('#sports').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;S.sport=b.dataset.s;LS.set('mv_sport',S.sport);S.liveOnly=false;drawSports();render(false)});
 $('#dates').addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(!b)return;S.off=+b.dataset.o;S.liveOnly=false;render(false)});
 $('#tabbar').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;S.tab=b.dataset.t;window.scrollTo(0,0);render(false)});
-$('#refresh').addEventListener('click',()=>{const v=topV();if(v&&v.type==='match')loadDetail(v);else if(v&&v.type==='team')loadTeam(v);else render(true)});
+let toastT;function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),2200)}
+$('#refresh').addEventListener('click',async()=>{
+  if(busy)return;
+  const v=topV();
+  for(const k in cache)if(k.startsWith('tab|'))cache[k].t=0;
+  spin(true);
+  try{
+    if(v&&v.type==='match')await loadDetail(v);
+    else if(v&&v.type==='team')await loadTeam(v);
+    else await render(true);
+  }finally{spin(false)}
+  toast('Actualizado '+new Date().toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit',second:'2-digit'}));
+});
 $('#searchBtn').addEventListener('click',openSearch);
 const readRef=el=>{try{return JSON.parse(el.dataset.team)}catch(e){return null}};
 $('#view').addEventListener('click',e=>{
