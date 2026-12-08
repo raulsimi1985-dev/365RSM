@@ -214,6 +214,24 @@ tr.fav td{background:rgba(255,210,63,.08)}
 .sr span{flex:1;font-weight:600}
 .sr small{color:var(--mute);font-size:13px;white-space:nowrap}
 .note{color:var(--mute);font-size:13px;margin:4px 2px 10px}
+.cm{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4}
+.cm:first-child{border-top:0}
+.cm .mn{font-family:"Barlow Condensed",sans-serif;font-weight:700;color:var(--mute);font-size:16px;text-align:right}
+.cm .tx{overflow-wrap:anywhere}
+.cm .ty{display:flex;align-items:center;gap:4px;font-weight:700;font-size:13px;color:var(--mute);margin-bottom:2px}
+.cm .ty .tag{margin:0 2px 0 0}
+.cm.goal{background:rgba(255,210,63,.1);margin:0 -14px;padding:12px 14px;border-radius:12px}
+.cm.goal .ty,.cm.goal .mn{color:var(--acc)}
+.vd{margin-bottom:14px;background:var(--card);border-radius:16px;overflow:hidden}
+.vth{position:relative;display:block;width:100%;aspect-ratio:16/9;background:#000}
+.vth img,.vth video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.vth video{object-fit:contain}
+.vth .play{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border-radius:50%;background:rgba(13,26,21,.75);display:grid;place-items:center}
+.vth .play svg{width:28px;height:28px;margin-left:4px}
+.vth .dur{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;font-weight:700;padding:3px 7px;border-radius:6px}
+.vi{padding:10px 14px 12px}
+.vi b{display:block;font-size:15px;line-height:1.3}
+.vi a{display:inline-block;margin-top:6px;color:var(--acc);font-size:14px;font-weight:600;text-decoration:none}
 @media(max-width:420px){.lu{grid-template-columns:1fr}.hero img{width:52px;height:52px}}
 </style>
 <section class="sheet" id="sheet" aria-hidden="true">
@@ -494,14 +512,15 @@ function heroHTML(m){
 }
 async function loadDetail(v){
   const m=v.m;let d=null;
-  if(!m.tennis){try{d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}`)}catch(e){d=null}}
+  if(!m.tennis){try{d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}&lang=es&region=co`)}catch(e){d=null}}
   if(d&&d.header){
     const c=(d.header.competitions||[])[0]||{};
     (c.competitors||[]).forEach(x=>{const t=team(x);const side=x.homeAway==='away'?'away':'home';if(t.score!=='')m[side].score=t.score;m[side].winner=t.winner;if(!m[side].logo)m[side].logo=t.logo;if(!m[side].id)m[side].id=t.id});
     const st=c.status||{};if(st.type){m.state=st.type.state||m.state;m.detail=st.type.shortDetail||m.detail;m.clock=st.displayClock||m.clock}
   }
   v.d=d||v.d||{};v.loaded=true;
-  if(topV()===v)drawDetail(v);
+  const playing=[...document.querySelectorAll('#shBody video')].some(x=>!x.paused);
+  if(topV()===v&&!playing)drawDetail(v);
 }
 function drawDetail(v){
   const m=v.m,d=v.d||{};
@@ -510,9 +529,11 @@ function drawDetail(v){
   const hasPrev=(d.lastFiveGames||[]).some(t=>(t.events||[]).length)||(d.seasonseries||[]).some(s=>(s.events||[]).length);
   const hasStats=((d.boxscore&&d.boxscore.teams)||[]).some(t=>(t.statistics||[]).length);
   const hasLU=(d.rosters||[]).some(r=>(r.roster||[]).length);
-  const tabs=[hasPrev&&['pre','Previa'],['res','Resumen'],hasStats&&['est','Estadísticas'],hasLU&&['ali','Alineaciones']].filter(Boolean);
-  if(!v.tab||!tabs.find(t=>t[0]===v.tab))v.tab=(m.state==='pre'&&hasPrev)?'pre':'res';
-  body=v.tab==='pre'?previaHTML(m,d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d):summaryHTML(m,d);
+  const hasCom=(d.commentary||[]).some(c=>c.text);
+  const hasVid=vidList(d).length>0;
+  const tabs=[hasPrev&&['pre','Previa'],['res','Resumen'],hasCom&&['nar','Minuto a minuto'],hasVid&&['vid','Videos'],hasStats&&['est','Estadísticas'],hasLU&&['ali','Alineaciones']].filter(Boolean);
+  if(!v.tab||!tabs.find(t=>t[0]===v.tab))v.tab=(m.state==='pre'&&hasPrev)?'pre':(m.state==='in'&&hasCom)?'nar':'res';
+  body=v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d):summaryHTML(m,d);
   $('#shBody').innerHTML=heroHTML(m)+(tabs.length>1?`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-dt="${t[0]}">${t[1]}</button>`).join('')}</div>`:'')+`<div class="dbody">${body}</div>`;
 }
 function previaHTML(m,d){
@@ -582,6 +603,30 @@ function summaryHTML(m,d){
   h+=`<div class="box info">${rows.map(r=>`<div><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join('')}</div>`;
   if(!ke.length&&m.sp==='futbol'&&m.state==='pre')h=emptyBox('El partido no ha empezado','Aquí verá goles, tarjetas y cambios cuando arranque.')+h;
   return h;
+}
+function narrHTML(m,d){
+  const cs=(d.commentary||[]).filter(c=>c.text).sort((a,b)=>(b.sequence??0)-(a.sequence??0));
+  const live=m.state==='in'?'<p class="note">Lo más reciente arriba. Se actualiza solo cada 30 segundos.</p>':'<p class="note">Lo más reciente arriba.</p>';
+  return live+'<div class="box">'+cs.map(c=>{
+    const pt=c.play&&c.play.type||{};const tt=norm(pt.text||''),ty=norm(pt.type||'');
+    let tag='',cls='';
+    if(/gol|goal/.test(tt+ty)&&!/anulad|disallow|fallad|miss/.test(tt)){tag='<span class="tag g"></span>';cls=' goal'}
+    else if(/amarilla|yellow/.test(tt+ty))tag='<span class="tag y"></span>';
+    else if(/roja|red/.test(tt+ty))tag='<span class="tag r"></span>';
+    else if(/sustitu|cambio|substitution/.test(tt+ty))tag='<span class="tag s">⇄</span>';
+    const head=tag||cls?`<div class="ty">${tag}${esc(pt.text||'')}</div>`:'';
+    return `<div class="cm${cls}"><span class="mn">${esc((c.time&&c.time.displayValue)||'')}</span><div class="tx">${head}${esc(c.text)}</div></div>`;
+  }).join('')+'</div>';
+}
+function vidList(d){
+  return (d.videos||[]).map(x=>{const L=x.links||{};const src=(L.source&&((L.source.HD&&L.source.HD.href)||L.source.href))||(L.mezzanine&&L.mezzanine.href)||'';
+    const web=(L.mobile&&L.mobile.href)||(L.web&&(L.web.href||(L.web.self&&L.web.self.href)))||'';
+    return {t:x.headline||x.description||'Video',src:/^https:\/\//.test(src)&&/\.mp4/i.test(src)?src:'',web:/^https:\/\//.test(web)?web:'',th:typeof x.thumbnail==='string'?x.thumbnail:((x.thumbnail&&x.thumbnail.href)||''),dur:+x.duration||0}}).filter(x=>x.src||x.web);
+}
+function videosHTML(d){
+  const vs=vidList(d);
+  const fmt=s=>s?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'';
+  return vs.map((x,i)=>`<div class="vd">${x.src?`<button class="vth" data-vid="${i}" aria-label="Reproducir">${x.th?img(x.th):''}<span class="play"><svg viewBox="0 0 24 24" fill="#fff"><path d="M6 4l14 8-14 8z"/></svg></span>${x.dur?`<span class="dur">${fmt(x.dur)}</span>`:''}</button>`:(x.th?`<div class="vth">${img(x.th)}</div>`:'')}<div class="vi"><b>${esc(x.t)}</b>${x.web?`<a href="${esc(x.web)}" target="_blank" rel="noopener">Ver en ESPN ↗</a>`:''}</div></div>`).join('')+'<p class="note">Algunos videos de ESPN no se pueden ver desde Colombia; si uno no arranca, toque «Ver en ESPN».</p>';
 }
 function statsHTML(m,d){
   const ts=(d.boxscore&&d.boxscore.teams)||[];
@@ -718,6 +763,10 @@ $('#view').addEventListener('click',e=>{
 $('#shBody').addEventListener('click',e=>{
   const v=topV();if(!v)return;
   const tb=e.target.closest('[data-team]');if(tb){const r=readRef(tb);if(r&&!(v.type==='team'&&r.id===v.id))openTeam(r);return}
+  const vb=e.target.closest('[data-vid]');if(vb&&v.type==='match'){const x=vidList(v.d||{})[+vb.dataset.vid];if(x&&x.src){const vid=document.createElement('video');vid.src=x.src;vid.controls=true;vid.playsInline=true;vid.autoplay=true;if(x.th)vid.poster=x.th;
+    const box=document.createElement('div');box.className='vth';box.appendChild(vid);
+    vid.onerror=()=>{if(!x.web)return;const l=document.createElement('a');l.href=x.web;l.target='_blank';l.rel='noopener';l.textContent='Este video no abre aquí. Toque para verlo en ESPN ↗';l.style.cssText='position:absolute;inset:0;display:grid;place-items:center;color:#ffd23f;font-weight:700;text-align:center;padding:20px;background:#000';box.appendChild(l)};
+    vb.replaceWith(box);vid.play().catch(()=>{})}return}
   const t=e.target.closest('[data-dt]');if(t){v.tab=t.dataset.dt;drawDetail(v);return}
   const tt=e.target.closest('[data-tt]');if(tt){v.tab=tt.dataset.tt;drawTeam(v);return}
   const f=e.target.closest('[data-follow]');if(f&&v.type==='match'){const m=v.m;const tm=m.home.id===f.dataset.follow?m.home:m.away;toggleFav(m.sp,m.lg,tm);drawDetail(v);return}
