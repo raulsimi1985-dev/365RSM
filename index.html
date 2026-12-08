@@ -220,6 +220,32 @@ tr.fav td{background:rgba(255,210,63,.08)}
 .sr span{flex:1;font-weight:600}
 .sr small{color:var(--mute);font-size:13px;white-space:nowrap}
 .note{color:var(--mute);font-size:13px;margin:4px 2px 10px}
+/* Cancha */
+.pitch{position:relative;width:100%;max-width:460px;margin:0 auto 14px;aspect-ratio:68/105;border-radius:14px;overflow:hidden;background:repeating-linear-gradient(180deg,#1d6b3c 0 9.52%,#1a6136 9.52% 19.04%)}
+.pitch>svg{position:absolute;inset:0;width:100%;height:100%}
+.pteam{position:absolute;left:10px;font-size:12px;font-weight:700;color:#fff;background:rgba(0,0,0,.35);padding:3px 8px;border-radius:8px;max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pteam span{opacity:.75;font-weight:600}
+.pp{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;width:23%;text-align:center}
+.pp .av{width:40px;height:40px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.pp.aw .av{border-color:var(--acc)}
+.pp .no{position:absolute;top:-4px;left:calc(50% + 10px);min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#0d1a15;color:#fff;font:700 11px/18px Barlow,sans-serif}
+.pp .nn{margin-top:3px;font-size:11.5px;font-weight:700;color:#fff;line-height:1.1;text-shadow:0 1px 2px rgba(0,0,0,.8);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp .ic2{position:absolute;top:-4px;right:calc(50% + 10px);display:flex;gap:2px}
+.pp .ic2 i{display:block;width:9px;height:12px;border-radius:2px}
+.pp .ic2 .y{background:#ffd23f}.pp .ic2 .r{background:var(--live)}
+.pp .ic2 .g{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #0d1a15}
+.pp .ic2 .s{width:auto;height:auto;color:#fff;font:700 11px/1 Barlow;background:var(--live);padding:1px 3px;border-radius:4px}
+/* Probabilidades */
+.prob{display:flex;height:34px;border-radius:10px;overflow:hidden;margin:6px 0 8px;font:700 14px/34px Barlow,sans-serif;text-align:center}
+.prob div{min-width:34px}
+.prob .h{background:var(--ink);color:#0d1a15}.prob .d{background:#5b7268;color:#fff}.prob .a{background:var(--acc);color:#1a1400}
+.plab{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);gap:8px}
+.plab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.odds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 8px}
+.odds div{background:var(--card2);border-radius:10px;padding:8px;text-align:center;font-size:12px;color:var(--mute)}
+.odds b{display:block;font:700 20px/1.2 "Barlow Condensed",sans-serif;color:var(--ink)}
+.ou{display:flex;justify-content:space-between;gap:10px;padding:10px 0 6px;border-top:1px solid var(--line);font-size:14px}
+.ou b{font-family:"Barlow Condensed",sans-serif;font-size:17px}
 .cm{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4}
 .cm:first-child{border-top:0}
 .cm .mn{font-family:"Barlow Condensed",sans-serif;font-weight:700;color:var(--mute);font-size:16px;text-align:right}
@@ -541,7 +567,7 @@ function drawDetail(v){
   const m=v.m,d=v.d||{};
   let body;
   if(!v.loaded){$('#shBody').innerHTML=heroHTML(m)+`<div class="dbody">${skel(2)}</div>`;return}
-  const hasPrev=(d.lastFiveGames||[]).some(t=>(t.events||[]).length)||(d.seasonseries||[]).some(s=>(s.events||[]).length);
+  const hasPrev=!!oddsHTML(m,d)||(d.lastFiveGames||[]).some(t=>(t.events||[]).length)||(d.seasonseries||[]).some(s=>(s.events||[]).length);
   const hasStats=((d.boxscore&&d.boxscore.teams)||[]).some(t=>(t.statistics||[]).length);
   const hasLU=(d.rosters||[]).some(r=>(r.roster||[]).length);
   const hasCom=(d.commentary||[]).some(c=>c.text);
@@ -551,8 +577,36 @@ function drawDetail(v){
   body=v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d):summaryHTML(m,d);
   $('#shBody').innerHTML=heroHTML(m)+(tabs.length>1?`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-dt="${t[0]}">${t[1]}</button>`).join('')}</div>`:'')+`<div class="dbody">${body}</div>`;
 }
-function previaHTML(m,d){
+function oddsHTML(m,d){
+  const pc=[...(d.pickcenter||[]),...(d.odds||[])].find(o=>o&&o.homeTeamOdds&&o.awayTeamOdds&&o.homeTeamOdds.moneyLine!=null);
+  const pr=d.predictor;
+  const toDec=x=>{x=parseFloat(x);if(isNaN(x)||x===0)return null;return x>0?1+x/100:1+100/Math.abs(x)};
+  const soccerLike=m.sp==='futbol';
   let h='';
+  if(pc){
+    const H=toDec(pc.homeTeamOdds.moneyLine),A=toDec(pc.awayTeamOdds.moneyLine),D=pc.drawOdds?toDec(pc.drawOdds.moneyLine):null;
+    if(H&&A){
+      const ih=1/H,ia=1/A,id=D?1/D:0,s=ih+ia+id;
+      const ph=Math.round(ih/s*100),pa=Math.round(ia/s*100),pd=D?100-ph-pa:0;
+      const ln=soccerLike?[['h',ph,m.home.name],['d',pd,'Empate'],['a',pa,m.away.name]]:[['a',pa,m.away.name],['h',ph,m.home.name]];
+      const used=ln.filter(x=>x[1]>0||x[0]!=='d');
+      h+=`<h3 class="sec">¿Quién gana?</h3><div class="box"><div class="prob">${used.map(x=>`<div class="${x[0]}" style="flex:${Math.max(x[1],1)}">${x[1]}%</div>`).join('')}</div><div class="plab">${used.map(x=>`<span>${esc(x[2])}</span>`).join('')}</div>`;
+      const f=x=>x?x.toFixed(2):'—';
+      h+=`<div class="odds">${soccerLike?`<div>1 · Local<b>${f(H)}</b></div><div>X · Empate<b>${f(D)}</b></div><div>2 · Visitante<b>${f(A)}</b></div>`:`<div>${esc(m.away.name)}<b>${f(A)}</b></div><div></div><div>${esc(m.home.name)}<b>${f(H)}</b></div>`}</div>`;
+      if(pc.overUnder!=null){const o=toDec(pc.overOdds),u=toDec(pc.underOdds);
+        h+=`<div class="ou"><span>Más de ${esc(pc.overUnder)} ${soccerLike?'goles':'puntos'}</span><b>${f(o)}</b></div><div class="ou"><span>Menos de ${esc(pc.overUnder)} ${soccerLike?'goles':'puntos'}</span><b>${f(u)}</b></div>`}
+      h+=`<p class="note" style="margin-top:8px">Cuotas en formato decimal de ${esc((pc.provider&&pc.provider.name)||'una casa de apuestas')} (Estados Unidos), traídas por ESPN. El porcentaje sale de esas cuotas. Son de referencia: en Colombia cada casa paga distinto.</p></div>`;
+    }
+  }
+  if(!h&&pr&&pr.homeTeam&&pr.awayTeam){
+    const ph=parseFloat(pr.homeTeam.gameProjection),pa=parseFloat(pr.awayTeam.gameProjection);
+    if(!isNaN(ph)&&!isNaN(pa)){const pd=Math.max(0,Math.round(100-ph-pa));
+      h+=`<h3 class="sec">¿Quién gana?</h3><div class="box"><div class="prob"><div class="h" style="flex:${ph}">${Math.round(ph)}%</div>${pd?`<div class="d" style="flex:${pd}">${pd}%</div>`:''}<div class="a" style="flex:${pa}">${Math.round(pa)}%</div></div><div class="plab"><span>${esc(m.home.name)}</span>${pd?'<span>Empate</span>':''}<span>${esc(m.away.name)}</span></div><p class="note" style="margin-top:8px">Probabilidad calculada por ESPN.</p></div>`}
+  }
+  return h;
+}
+function previaHTML(m,d){
+  let h=oddsHTML(m,d);
   const lf=(d.lastFiveGames||[]).filter(t=>(t.events||[]).length);
   if(lf.length){
     const ord=[m.home.id,m.away.id];
@@ -658,7 +712,61 @@ function statsHTML(m,d){
   });
   return `<div class="box">${rows.join('')||'<div class="stat">Sin estadísticas todavía.</div>'}</div>`;
 }
+function lastName(n){const p=String(n||'').trim().split(/\s+/);return p.length>1?p.slice(1).join(' '):p[0]||''}
+function posDepth(ab){ab=(ab||'').toUpperCase();
+  if(ab==='G'||ab==='GK')return 0;
+  if(/^DM/.test(ab))return 2;
+  if(/WB/.test(ab))return 1.5;
+  if(/^(CD|CB|SW|D)|^[LR]B$|-B$/.test(ab)||ab==='D')return 1;
+  if(/^DM/.test(ab))return 2;
+  if(/^AM/.test(ab))return 4;
+  if(/^[LR]W$|^W/.test(ab))return 4.5;
+  if(/^(F|CF|ST|SS|S)/.test(ab))return 5;
+  if(/M/.test(ab))return 3;
+  return 3}
+function posSide(ab){ab=(ab||'').toUpperCase();let s=0;
+  if(/-L$/.test(ab))s=-1;else if(/-R$/.test(ab))s=1;
+  if(/^L(B|WB|M|W)$/.test(ab))s=-2;else if(/^R(B|WB|M|W)$/.test(ab))s=2;
+  return s}
+function teamLines(r){
+  const st=(r.roster||[]).filter(p=>p.starter);
+  if(st.length<10)return null;
+  const gk=st.find(p=>posDepth(p.position&&p.position.abbreviation)===0)||st.find(p=>String(p.formationPlace)==='1');
+  const out=st.filter(p=>p!==gk).map(p=>({p,dp:posDepth(p.position&&p.position.abbreviation),sd:posSide(p.position&&p.position.abbreviation)}));
+  out.sort((a,b)=>a.dp-b.dp||a.sd-b.sd);
+  let counts=String(r.formation||'').split('-').map(Number).filter(n=>n>0);
+  if(counts.reduce((a,b)=>a+b,0)!==out.length){
+    counts=[];let last=null;out.forEach(o=>{const k=Math.round(o.dp);if(k!==last){counts.push(0);last=k}counts[counts.length-1]++});
+  }
+  const lines=[];let i=0;counts.forEach(c=>{lines.push(out.slice(i,i+c).sort((a,b)=>a.sd-b.sd).map(o=>o.p));i+=c});
+  return {gk,lines};
+}
+function pitchHTML(m,d){
+  const rs=d.rosters||[];
+  const H=rs.find(r=>r.homeAway==='home')||rs[0],A=rs.find(r=>r.homeAway==='away')||rs[1];
+  if(!H||!A)return '';
+  const lh=teamLines(H),la=teamLines(A);
+  if(!lh||!la)return '';
+  const plays=p=>{const ps=p.plays||[];let g=0,y=0,r=0,s=0;ps.forEach(x=>{if(x.scoringPlay&&!x.ownGoal)g++;if(x.yellowCard)y++;if(x.redCard)r++;if(x.substitution)s++});
+    return (g?'<i class="g"></i>'.repeat(Math.min(g,3)):'')+(r?'<i class="r"></i>':y?'<i class="y"></i>':'')+(p.subbedOut||(s&&p.starter)?'<i class="s">↓</i>':'')};
+  const chip=(p,x,y,aw)=>`<div class="pp${aw?' aw':''}" style="left:${x}%;top:${y}%">${avatar(m.sp,p.athlete)}${p.jersey?`<span class="no">${esc(p.jersey)}</span>`:''}<span class="ic2">${plays(p)}</span><span class="nn">${esc(lastName(p.athlete&&p.athlete.displayName))}</span></div>`;
+  const place=(L,home)=>{let h='';
+    if(L.gk)h+=chip(L.gk,50,home?94:6,!home);
+    const n=L.lines.length;
+    L.lines.forEach((ln,i)=>{const y=home?(83-(i*(26/Math.max(n-1,1)))):(17+(i*(26/Math.max(n-1,1))));
+      ln.forEach((p,j)=>{let x=(j+1)/(ln.length+1)*100;if(!home)x=100-x;h+=chip(p,x,y,!home)})});
+    return h};
+  const svg=`<svg viewBox="0 0 68 105" fill="none" stroke="rgba(255,255,255,.55)" stroke-width=".4"><rect x="1.5" y="1.5" width="65" height="102"/><line x1="1.5" y1="52.5" x2="66.5" y2="52.5"/><circle cx="34" cy="52.5" r="9.15"/><circle cx="34" cy="52.5" r=".6" fill="rgba(255,255,255,.55)"/><rect x="13.85" y="1.5" width="40.3" height="16.5"/><rect x="24.85" y="1.5" width="18.3" height="5.5"/><rect x="13.85" y="87" width="40.3" height="16.5"/><rect x="24.85" y="98" width="18.3" height="5.5"/><path d="M26.7 18a9.15 9.15 0 0 0 14.6 0M26.7 87a9.15 9.15 0 0 1 14.6 0"/></svg>`;
+  const tn=(r,top)=>`<div class="pteam" style="${top?'top:8px':'bottom:8px'}">${esc((r.team&&r.team.shortDisplayName)||(r.team&&r.team.displayName)||'')} ${r.formation?`<span>${esc(r.formation)}</span>`:''}</div>`;
+  return `<div class="pitch">${svg}${tn(A,true)}${tn(H,false)}${place(la,false)}${place(lh,true)}</div>`;
+}
 function lineupHTML(m,d){
+  const pitch=m.sp==='futbol'?pitchHTML(m,d):'';
+  if(pitch){
+    const rs=d.rosters||[];const L=rs.find(r=>r.homeAway==='home')||rs[0]||{},R=rs.find(r=>r!==L)||{};
+    const subs=r=>{const sb=(r.roster||[]).filter(p=>!p.starter);return `<div><h3>${esc((r.team&&r.team.displayName)||'')}</h3>${sb.map(x=>`<div class="pl ph">${avatar(m.sp,x.athlete)}<span class="nm2"><b>${esc((x.athlete&&x.athlete.displayName)||'')}</b><small>${x.jersey?'#'+esc(x.jersey):''}${x.subbedIn?' · entró':''}</small></span></div>`).join('')||'<p class="note">Sin suplentes</p>'}</div>`};
+    return pitch+`<h3 class="sec">Suplentes</h3><div class="box"><div class="lu">${subs(L)}${subs(R)}</div></div>`;
+  }
   const rs=d.rosters||[];
   const L=rs.find(r=>r.homeAway==='home')||rs[0]||{},R=rs.find(r=>r!==L)||{};
   const col=r=>{const ros=r.roster||[];const st=ros.filter(p=>p.starter),sb=ros.filter(p=>!p.starter);
