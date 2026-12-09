@@ -300,6 +300,11 @@ tr.fav td{background:rgba(31,209,107,.08)}
 .cr .yr{font-family:"Barlow Condensed",sans-serif;font-weight:700;color:var(--mute);white-space:nowrap}
 .bio{font-size:15px;line-height:1.55;color:var(--ink)}
 /* Tabla en vivo */
+td.zn[style]{box-shadow:inset 4px 0 0 var(--zc)}
+tr.zdn td:nth-child(2) span{opacity:.75}
+.zleg{display:flex;flex-wrap:wrap;gap:8px 14px;padding:10px 14px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute)}
+.zleg span{display:flex;align-items:center;gap:6px}
+.zleg i{width:10px;height:10px;border-radius:3px;display:block}
 tr.hl td{background:rgba(31,209,107,.2)}
 tr.hl td:nth-child(2) span{font-weight:700;color:var(--acc)}
 tr.lvrow td{background:rgba(255,82,82,.08)}
@@ -837,7 +842,7 @@ setInterval(()=>{document.querySelectorAll('[data-cd]').forEach(el=>{el.textCont
 
 /* ---------- Tablas ---------- */
 function flatStand(n,out){
-  if(n.standings&&n.standings.entries&&n.standings.entries.length)out.push({name:n.name||n.abbreviation||'',entries:n.standings.entries});
+  if(n.standings&&n.standings.entries&&n.standings.entries.length)out.push({name:String(n.name||n.abbreviation||'').replace(/^Semifinals\s*-\s*Group\s*/i,'Cuadrangular ').replace(/^Group\s*/i,'Grupo ').replace(/^Conference\s*/i,'Conferencia ').replace(/^Division\s*/i,'División '),entries:n.standings.entries});
   (n.children||[]).forEach(c=>flatStand(c,out));return out;
 }
 async function renderTables(v,force){
@@ -860,6 +865,31 @@ async function renderTables(v,force){
   finally{spin(false)}
 }
 let tableLive=false;
+/* Zonas de la tabla: clasificados, eliminados, descenso */
+const ZONE_ES=[[/champions league qualif/i,'Previa de Champions'],[/champions league/i,'Champions League'],[/europa league qualif/i,'Previa de Europa League'],[/europa league/i,'Europa League'],[/conference league qualif/i,'Previa de Conference League'],[/conference league/i,'Conference League'],
+  [/relegation play/i,'Repechaje por el descenso'],[/relegation/i,'Descenso'],[/promotion play/i,'Repechaje por el ascenso'],[/promotion/i,'Ascenso'],[/libertadores qualif/i,'Previa de Libertadores'],[/libertadores/i,'Copa Libertadores'],[/sudamericana/i,'Copa Sudamericana'],
+  [/round of 16|octavos/i,'Octavos de final'],[/quarter/i,'Cuartos de final'],[/semifinal/i,'Semifinales'],[/^final/i,'Final'],[/knockout round play|play-?off round/i,'Repechaje'],[/playoff|play-off/i,'Playoffs'],[/eliminat/i,'Eliminado']];
+const zoneEs=d=>{for(const [r,t] of ZONE_ES)if(r.test(d))return t;return d};
+const ZC={up:'#3ddc84',up2:'#5aa9ff',mid:'#f2c94c',down:'#ff6b6b'};
+function zoneFallback(lgc,g,i,n,es){
+  const gname=String(g.name||'');
+  const played=es.every(e=>{const s=(e.stats||[]).find(x=>x.name==='gamesPlayed');return s&&+s.value>=(n-1)*2});
+  if(/^col\./.test(lgc)){
+    if(/semifinal|group|grupo|cuadrangular/i.test(gname)&&n<=6)return i===0?{c:ZC.up,d:played?'Clasificado a la final':'Va clasificando a la final'}:(played?{c:ZC.down,d:'Eliminado'}:null);
+    if(n>=12)return i<8?{c:ZC.up,d:'Cuadrangulares'}:null;
+  }
+  if(/^conmebol\.(libertadores|sudamericana)/.test(lgc)&&n<=4){
+    if(i<2)return {c:ZC.up,d:'Octavos de final'};
+    if(i===2&&/libertadores/.test(lgc))return {c:ZC.mid,d:'Pasa a la Sudamericana'};
+    return played?{c:ZC.down,d:'Eliminado'}:null;
+  }
+  if(/^uefa\.(champions|europa)/.test(lgc)&&n>=24){
+    if(i<8)return {c:ZC.up,d:'Octavos de final'};
+    if(i<24)return {c:ZC.up2,d:'Repechaje'};
+    return {c:ZC.down,d:'Eliminado'};
+  }
+  return null;
+}
 function standHTML(sp,lg,groups,live,hl){
   hl=hl||[];
   live=live||[];
@@ -869,9 +899,12 @@ function standHTML(sp,lg,groups,live,hl){
   const num=(e,n)=>{const s=(e.stats||[]).find(x=>x.name===n);return s&&s.value!=null?+s.value:NaN};
   return groups.map(g=>{
     const es=[...g.entries];
+    let zoneAt=[];
     if(es.some(e=>!isNaN(num(e,'rank'))))es.sort((a,b)=>num(a,'rank')-num(b,'rank'));
     else if(soccer)es.sort((a,b)=>num(b,'points')-num(a,'points'));
     else es.sort((a,b)=>num(b,'winPercent')-num(a,'winPercent'));
+    // zona de cada puesto (según la tabla oficial, antes de mover con los partidos en vivo)
+    zoneAt=es.map((e,i)=>{const nt=e.note;if(nt&&nt.description)return {c:hexOk(nt.color)||ZC.up,d:zoneEs(nt.description)};return zoneFallback(lg[0],g,i,es.length,es)});
     // Ajuste en vivo (solo fútbol)
     const adj={},move={},lvMark={};
     if(soccer&&live.length){
@@ -898,7 +931,8 @@ function standHTML(sp,lg,groups,live,hl){
       const t=team({team:e.team});if(!t.logo&&e.logo)t.logo=(e.logo[0]&&e.logo[0].href)||'';const f=isFav(sp,t.id);
       const A=adj[t.id],mvv=move[t.id]||0;
       const cell=n=>A&&n in A?(n==='pointDifferential'&&A[n]>0?'+'+A[n]:String(A[n])):gv(e,n);
-      return `<tr class="${f?'fav':''}${A?' lvrow':''}${hl.includes(String(t.id))?' hl':''}"><td>${i+1}${mvv?`<span class="mv ${mvv>0?'up':'dn'}">${mvv>0?'▲':'▼'}</span>`:''}</td><td><button class="tmb" data-team="${teamRef(sp,lg[0],t)}">${img(t.logo)}<span>${esc(t.name)}</span>${lvMark[t.id]?`<span class="lvs">● ${esc(lvMark[t.id])}</span>`:''}</button></td>${cols.map((c,j)=>`<td class="${j===cols.length-1&&soccer?'pts':''}">${esc(cell(c[1]))}</td>`).join('')}<td><button class="sbtn${f?' on':''}" data-fav="${teamRef(sp,lg[0],t)}" aria-label="Seguir">${f?'★':'☆'}</button></td></tr>`}).join('')}</tbody></table></div></section>`;
+      const z=zoneAt[i];
+      return `<tr class="${f?'fav':''}${A?' lvrow':''}${hl.includes(String(t.id))?' hl':''}${z&&z.c===ZC.down||z&&/descenso|eliminado/i.test(z.d)?' zdn':''}"><td class="zn"${z?` style="--zc:${z.c}"`:''}>${i+1}${mvv?`<span class="mv ${mvv>0?'up':'dn'}">${mvv>0?'▲':'▼'}</span>`:''}</td><td><button class="tmb" data-team="${teamRef(sp,lg[0],t)}">${img(t.logo)}<span>${esc(t.name)}</span>${lvMark[t.id]?`<span class="lvs">● ${esc(lvMark[t.id])}</span>`:''}</button></td>${cols.map((c,j)=>`<td class="${j===cols.length-1&&soccer?'pts':''}">${esc(cell(c[1]))}</td>`).join('')}<td><button class="sbtn${f?' on':''}" data-fav="${teamRef(sp,lg[0],t)}" aria-label="Seguir">${f?'★':'☆'}</button></td></tr>`}).join('')}</tbody></table></div>${(()=>{const seen=[];zoneAt.forEach(z=>{if(z&&!seen.some(s=>s.d===z.d))seen.push(z)});return seen.length?`<div class="zleg">${seen.map(z=>`<span><i style="background:${z.c}"></i>${esc(z.d)}</span>`).join('')}</div>`:''})()}</section>`;
   }).join('');
 }
 
