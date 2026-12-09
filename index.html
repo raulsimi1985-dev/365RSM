@@ -717,7 +717,8 @@ function rowHTML(m,attr,opt){
   const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
   const live=m.state==='in',post=m.state==='post';
   const gf=m.goalAt&&Date.now()-m.goalAt<8000;
-  const stx=stTxt(m);
+  const SHORT={'Entretiempo':'ET','Medio tiempo':'MT','Final (penales)':'Penales','Final (prórroga)':'Prórroga','Fin del periodo':'Fin per.'};
+  const stx=SHORT[stTxt(m)]||stTxt(m);
   let st=live?`<span class="lv${stx.length>6?' long':''}">${esc(stx)}</span>`:`<span class="${stx.length>9?'long':''}">${esc(stx)}</span>`;
   if(opt.date)st=`<span class="dd">${esc(dmy(m.date))}</span>${st}`;
   if(m.state==='pre'&&luSeen[m.id])st+=luViewed[m.id]?'<span class="lut vw">Alineación</span>':'<span class="lut">Alineación</span>';
