@@ -320,8 +320,11 @@ tr.lvrow td{background:rgba(255,82,82,.08)}
 .nx .sc{font:700 34px/1 "Barlow Condensed",sans-serif}
 .nx .lv{color:var(--live);font-weight:700;font-size:13px}
 /* Alineación confirmada */
+.lutag.vw{background:#2a3f34;color:#b9c9c0}
+.lut.vw{color:#8a9b92;font-weight:600}
 .lutag{margin-top:10px;background:var(--acc);color:var(--on-acc);font-weight:700;font-size:13px;border-radius:10px;padding:7px 10px}
-.lut{display:block;margin-top:3px;font-size:10.5px;font-weight:700;color:var(--ok);line-height:1.1}
+.lut{display:block;margin:4px auto 0;font-size:10.5px;font-weight:700;color:var(--on-acc);background:var(--acc);border-radius:6px;padding:2px 4px;line-height:1.15;width:max-content;max-width:100%}
+.lut.vw{background:transparent;border:1px solid #3c5548;padding:1px 3px}
 /* ¡GOL! */
 .goal{position:fixed;inset:0;z-index:30;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .3s}
 .goal.on{opacity:1;background:rgba(2,15,8,.55)}
@@ -626,7 +629,7 @@ function rowHTML(m,attr,opt){
   const gf=m.goalAt&&Date.now()-m.goalAt<8000;
   let st=live?`<span class="lv">${esc(stTxt(m))}</span>`:esc(stTxt(m));
   if(opt.date)st=`<span class="dd">${esc(dmy(m.date))}</span>${st}`;
-  if(m.state==='pre'&&luSeen[m.id])st+='<span class="lut">Alineación</span>';
+  if(m.state==='pre'&&luSeen[m.id])st+=luViewed[m.id]?'<span class="lut vw">Alineación</span>':'<span class="lut">Alineación</span>';
   const line=t=>`<div class="tl${post&&t.winner?' w':''}">${img(t.logo)}<span class="n">${esc(t.name)}</span>${isFav(m.sp,t.id)?'<span class="fv" aria-label="favorito">★</span>':''}<em>${m.state==='pre'?'':esc(t.score)}</em></div>`;
   const rb=opt.forId?badge(resultFor(m,opt.forId)):'';
   return `<button class="m${live?' live':''}${post?' done':''}${gf?' gf':''}" ${attr}${rb?' style="grid-template-columns:64px minmax(0,1fr) 24px"':''}><div class="st">${st}</div><div>${opt.comp&&m.lgName?`<small class="cmp">${esc(m.lgName)}</small>`:''}${line(a)}${line(b)}</div>${rb}</button>`;
@@ -740,7 +743,7 @@ async function loadNext(list,force){
     const when=isNaN(d)?'':d.toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'short'}).replace('.','')+' · '+hhmm(m.date);
     const mid=m.state==='in'?`<div class="mid"><span class="sc">${esc(a.score)} - ${esc(b.score)}</span><span class="lv">● EN VIVO ${esc(stTxt(m))}</span></div>`:`<div class="mid"><span class="when">Faltan</span><span class="cd" data-cd="${isNaN(d)?0:d.getTime()}">${cdTxt(d.getTime())}</span><span class="when">${esc(when)}</span></div>`;
     const tv=TVCO[m.lg];
-    return `<button class="nx" data-nx="${i}"><div class="lgn"><span>${esc(m.lgName||'')}</span>${tv?`<b>${esc(tv)}</b>`:''}</div><div class="row">${tm(a)}${mid}${tm(b)}</div>${m.state==='pre'&&luSeen[m.id]?'<div class="lutag">Alineaciones confirmadas · toque para verlas</div>':''}</button>`;
+    return `<button class="nx" data-nx="${i}"><div class="lgn"><span>${esc(m.lgName||'')}</span>${tv?`<b>${esc(tv)}</b>`:''}</div><div class="row">${tm(a)}${mid}${tm(b)}</div>${m.state==='pre'&&luSeen[m.id]?(luViewed[m.id]?'<div class="lutag vw">Ya vio las alineaciones · toque para verlas otra vez</div>':'<div class="lutag">¡Alineaciones disponibles! Toque para verlas</div>'):''}</button>`;
   }).join('');
 }
 function cdTxt(t){
@@ -885,6 +888,7 @@ function drawDetail(v){
   const hasTab=!m.tennis&&!NO_TABLE.includes(m.lg)&&!!lgOf(m.sp,m.lg);
   const tabs=[hasPrev&&['pre','Previa'],['res','Resumen'],hasCom&&['nar','Minuto a minuto'],hasVid&&['vid','Videos'],hasStats&&['est','Estadísticas'],hasLU&&['ali','Alineaciones'],hasTab&&['tab','Tabla']].filter(Boolean);
   if(!v.tab||!tabs.find(t=>t[0]===v.tab))v.tab=(m.state==='pre'&&hasLU)?'ali':(m.state==='pre'&&hasPrev)?'pre':(m.state==='in'&&hasCom)?'nar':'res';
+  if(v.tab==='ali'&&hasLU)luView(m.id);
   body=v.tab==='tab'?matchTableHTML(v):v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d,v):summaryHTML(m,d);
   $('#shBody').innerHTML=heroHTML(m)+(tabs.length>1?`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-dt="${t[0]}">${t[1]}</button>`).join('')}</div>`:'')+`<div class="dbody">${body}</div>`;
 }
@@ -919,6 +923,8 @@ function oddsHTML(m,d){
 /* ---------- Alineaciones confirmadas ---------- */
 const luReady=d=>!!(d&&(d.rosters||[]).some(r=>(r.roster||[]).some(p=>p.starter)));
 let luSeen=LS.get('mv_lu',{});
+let luViewed=LS.get('mv_luv',{});
+function luView(id){if(!luViewed[id]){luViewed[id]=Date.now();const ks=Object.keys(luViewed);if(ks.length>300)ks.sort((a,b)=>luViewed[a]-luViewed[b]).slice(0,100).forEach(k=>delete luViewed[k]);LS.set('mv_luv',luViewed)}}
 function luMark(id){if(!luSeen[id]){luSeen[id]=Date.now();const ks=Object.keys(luSeen);if(ks.length>300)ks.sort((a,b)=>luSeen[a]-luSeen[b]).slice(0,100).forEach(k=>delete luSeen[k]);LS.set('mv_lu',luSeen)}}
 function luAlert(m){
   const soccerLike=m.sp==='futbol';const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
@@ -929,15 +935,20 @@ function luAlert(m){
 /* Revisa cada 2 minutos si ya salió la alineación de los partidos de sus equipos (desde 2 horas antes) */
 async function luWatch(){
   if(document.hidden)return;
-  const list=Object.entries(favs);if(!list.length)return;
-  const ms=await Promise.all(list.slice(0,6).map(([k,f])=>nextFor(k,f,false).catch(()=>null)));
-  const seen={};
-  for(const m of ms){
-    if(!m||seen[m.id]||m.state!=='pre'||luSeen[m.id])continue;seen[m.id]=1;
+  const list=Object.entries(favs);
+  const fm=list.length?await Promise.all(list.slice(0,6).map(([k,f])=>nextFor(k,f,false).catch(()=>null))):[];
+  const favIds={};fm.forEach(m=>{if(m)favIds[m.id]=1});
+  const today=((cache[S.sport+'|'+ymd(0)]||{}).m)||[];
+  const cand=[...fm.filter(Boolean),...today];
+  const seen={};let n=0,found=0;
+  for(const m of cand){
+    if(!m||seen[m.id]||m.state!=='pre'||m.tennis||luSeen[m.id])continue;seen[m.id]=1;
     const mins=(new Date(m.date)-Date.now())/60000;if(mins>120||mins<-30)continue;
+    if(++n>12)break;
     try{const d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}&lang=es&region=co`);
-      if(luReady(d)){luMark(m.id);luAlert(m)}}catch(e){}
+      if(luReady(d)){luMark(m.id);found++;if(favIds[m.id]||isFav(m.sp,m.home.id)||isFav(m.sp,m.away.id))luAlert(m)}}catch(e){}
   }
+  if(found&&!stack.length&&S.tab==='partidos'&&S.off===0)render(false);
 }
 setInterval(luWatch,120000);setTimeout(luWatch,8000);
 
