@@ -545,9 +545,30 @@ async function phWiki(sp,nm,tm,full){
 const plRef=(sp,lg,teamId,a,tm,c,c2)=>esc(JSON.stringify({sp,lg,teamId:teamId?String(teamId):'',tm:tm||'',c:c||'',c2:c2||'',no:(a&&a.jersey)||'',id:a&&a.id?String(a.id):'',name:(a&&(a.displayName||a.fullName))||'',full:(a&&a.fullName)||''}));
 const lgOf=(sp,slug)=>SPORTS[sp].leagues.find(l=>l[0]===slug);
 
+/* ---- Nunca ir para atrás: un dato más viejo no reemplaza uno más nuevo ---- */
+const STR={pre:0,in:1,post:2};
+function minOf(m){const t=String(m.clock||'')+' '+String(m.detail||'');if(/\bHT\b|Entretiempo|Medio tiempo|Halftime/i.test(t))return 45.5;
+  const mm=String(m.clock||m.detail||'').match(/(\d+)\s*'?\s*(?:\+\s*(\d+))?/);return mm?(+mm[1])+(+mm[2]||0)/100:0}
+function goalsOf(x){const a=parseInt(x.home.score,10),b=parseInt(x.away.score,10);return (isNaN(a)?0:a)+(isNaN(b)?0:b)}
+function isOlder(n,o){
+  if((STR[n.state]??0)<(STR[o.state]??0))return true;
+  if(n.state==='in'&&o.state==='in'){
+    const gn=goalsOf(n),go=goalsOf(o);
+    if(gn<go)return true;
+    if(gn===go&&o.sp==='futbol'&&minOf(n)<minOf(o))return true;
+  }
+  return false;
+}
+function applySnap(m,s){
+  if(isOlder(s,m))return false;
+  ['home','away'].forEach(k=>{if(s[k].score!=='')m[k].score=s[k].score;m[k].winner=s[k].winner});
+  m.state=s.state||m.state;if(s.detail)m.detail=s.detail;if(s.clock)m.clock=s.clock;if(s.desc)m.desc=s.desc;
+  return true;
+}
 async function getJSON(url){
   const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),12000);
-  try{const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();lastLoad=Date.now();setUpd();return j}finally{clearTimeout(t)}
+  const u2=url+(url.includes('?')?'&':'?')+'_='+Math.floor(Date.now()/5000);
+  try{const r=await fetch(u2,{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);const j=await r.json();lastLoad=Date.now();setUpd();return j}finally{clearTimeout(t)}
 }
 
 /* ---------- Datos ---------- */
@@ -858,16 +879,26 @@ function heroHTML(m){
   return `<div class="herow${bg?' tc':''}"${bg}><div class="hero">${tm(a)}<div>${sc}</div>${tm(b)}</div></div>`;
 }
 async function loadDetail(v){
-  const m=v.m;let d=null;
-  if(!m.tennis){try{d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}&lang=es&region=co`)}catch(e){d=null}
+  const m=v.m;let d=null,sb=null;
+  if(!m.tennis){
+    const day=localYmd(m.date)||ymd(0);
+    const sbP=getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/scoreboard?dates=${day}`).then(x=>{const e=(x.events||[]).find(e=>String(e.id)===String(m.id));return e?parseEvent(e,[m.lg,m.lgName],m.sp):null}).catch(()=>null);
+    try{d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}&lang=es&region=co`)}catch(e){d=null}
+    sb=await sbP;
     if((!d||!d.header)&&m.sp==='futbol'){try{d=await getJSON(`${API}soccer/all/summary?event=${m.id}&lang=es&region=co`)}catch(e){}}}
   if(d&&d.header){
     const c=(d.header.competitions||[])[0]||{};
-    const before={h:m.home.score,a:m.away.score};
-    (c.competitors||[]).forEach(x=>{const t=team(x);const side=x.homeAway==='away'?'away':'home';if(t.name&&t.name!=='Por definir'){m[side].name=t.name;m[side].full=t.full}if(t.color){m[side].color=t.color;m[side].color2=t.color2}if(t.score!=='')m[side].score=t.score;m[side].winner=t.winner;if(!m[side].logo)m[side].logo=t.logo;if(!m[side].id)m[side].id=t.id});
-    if(v.loadedOnce&&m.state==='in')goalDiff(m,before.h,before.a);
-    const st=c.status||{};if(st.type){m.state=st.type.state||m.state;m.detail=st.type.shortDetail||m.detail;m.clock=st.displayClock||m.clock}
+    const snap={sp:m.sp,state:m.state,detail:'',clock:'',desc:'',home:{score:'',winner:false},away:{score:'',winner:false}};
+    (c.competitors||[]).forEach(x=>{const t=team(x);const side=x.homeAway==='away'?'away':'home';if(t.name&&t.name!=='Por definir'){m[side].name=t.name;m[side].full=t.full}if(t.color){m[side].color=t.color;m[side].color2=t.color2}snap[side].score=t.score;snap[side].winner=t.winner;if(!m[side].logo)m[side].logo=t.logo;if(!m[side].id)m[side].id=t.id});
+    const st=c.status||{};if(st.type){snap.state=st.type.state||m.state;snap.detail=st.type.shortDetail||'';snap.clock=st.displayClock||'';snap.desc=st.type.description||''}
+    v.detailStale=!applySnap(m,snap);
   }
+  const before={h:m.home.score,a:m.away.score};
+  if(sb){sb.sp=m.sp;applySnap(m,sb)}
+  if(v.loadedOnce&&m.state==='in')goalDiff(m,before.h,before.a);
+  // que la lista también quede con lo más nuevo
+  const lst=(cache[m.sp+'|'+ymd(0)]||{}).m||[];const li=lst.find(x=>x.id===m.id);
+  if(li&&li!==m){applySnap(li,m)}
   const hadLU=luReady(v.d),nowLU=luReady(d);
   v.d=d||v.d||{};v.loaded=true;v.lastPoll=Date.now();
   if(nowLU){luMark(m.id)}
@@ -980,9 +1011,10 @@ function goalDiff(m,oh,oa){
 }
 function checkGoals(oldList,newList){
   const o={};oldList.forEach(x=>o[x.sp+x.id]=x);
-  newList.forEach(m=>{const p=o[m.sp+m.id];if(!p||m.state!=='in'||m.tennis)return;
+  newList.forEach(m=>{const p=o[m.sp+m.id];if(!p||m.tennis)return;
     if(p.goalAt)m.goalAt=p.goalAt;
-    goalDiff(m,p.home.score,p.away.score)});
+    if(isOlder(m,p)){applySnap(m,{...p,home:{...p.home},away:{...p.away}});m.home.score=p.home.score;m.away.score=p.away.score;m.state=p.state;m.detail=p.detail;m.clock=p.clock;return}
+    if(m.state==='in')goalDiff(m,p.home.score,p.away.score)});
 }
 const goalQ=[];let goalOn=false;
 function goalShow(m,t){
