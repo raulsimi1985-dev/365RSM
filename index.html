@@ -631,7 +631,9 @@ function isOlder(n,o){
 function applySnap(m,s){
   if(isOlder(s,m))return false;
   ['home','away'].forEach(k=>{if(s[k].score!=='')m[k].score=s[k].score;m[k].winner=s[k].winner});
+  const nc=s.clock&&s.clock!==m.clock;
   m.state=s.state||m.state;if(s.detail)m.detail=s.detail;if(s.clock)m.clock=s.clock;if(s.desc)m.desc=s.desc;
+  if(nc||!m._t)m._t=s._t||Date.now();
   return true;
 }
 async function getJSON(url){
@@ -653,7 +655,7 @@ function parseEvent(ev,lg,sp){
   const home=cs.find(x=>x.homeAway==='home')||cs[0]||{};const away=cs.find(x=>x.homeAway==='away')||cs[1]||{};
   const lgName=(ev.league&&(ev.league.shortName||ev.league.name))||lg[1];
   return {id:String(ev.id),sp,lg:lg[0],lgName,date:ev.date||c.date,state:t.state||'pre',detail:t.shortDetail||t.detail||'',desc:t.description||'',clock:st.displayClock||'',
-    home:team(home),away:team(away),venue:(c.venue&&c.venue.fullName)||''};
+    home:team(home),away:team(away),venue:(c.venue&&c.venue.fullName)||'',_t:Date.now()};
 }
 function parseTennis(d,lg,sp,day){
   const out=[];
@@ -677,19 +679,28 @@ async function loadSport(sp,off,force){
       if(solo)ms=ms.filter(m=>norm(m.home.full+m.home.name).includes(norm(solo))||norm(m.away.full+m.away.name).includes(norm(solo)));
       return ms;
     }).catch(()=>null)));
-  if(res.every(r=>r===null))throw new Error('net');
-  const m=res.filter(Boolean).flat();
+  if(res.every(r=>r===null)&&!(c&&c.m))throw new Error('net');
+  // si una liga no respondió esta vez, se conservan sus partidos anteriores
+  const m=res.flatMap((r,i)=>r!==null?r:((c&&c.m)||[]).filter(x=>x.lg===D.leagues[i][0]));
   if(c&&c.m)checkGoals(c.m,m);
   cache[key]={t:Date.now(),m};lastLoad=Date.now();return m;
 }
 
 /* ---------- Textos ---------- */
 const TR={'HT':'Entretiempo','Halftime':'Medio tiempo','FT':'Final','Final':'Final','AET':'Final (prórroga)','FT-Pens':'Final (penales)','Postponed':'Aplazado','Canceled':'Cancelado','Cancelled':'Cancelado','Abandoned':'Suspendido','Suspended':'Suspendido','Delayed':'Retrasado','End of Period':'Fin del periodo'};
+function liveClock(m){
+  const c=String(m.clock||'');const mm=c.match(/^(\d+)'?$/);
+  if(!mm||!m._t)return c;
+  const base=+mm[1],el=Math.floor((Date.now()-m._t)/60000);
+  if(el<=0)return c;
+  const cap=base<45?45:base<90?90:base<105?105:base<120?120:base;
+  return Math.min(base+el,cap)+"'";
+}
 function stTxt(m){
   const d=m.detail;
   if(m.state==='in'){
     if(TR[d])return TR[d];
-    if(m.sp==='futbol'&&m.clock&&!/^0/.test(m.clock))return m.clock;
+    if(m.sp==='futbol'&&m.clock&&!/^0/.test(m.clock))return liveClock(m);
     return d.replace('1st','1º').replace('2nd','2º').replace('3rd','3º').replace('4th','4º').replace('End of','Fin').replace('Top','Alta').replace('Bot','Baja').replace('Mid','Mitad');
   }
   if(m.state==='post'){for(const k in TR)if(d===k||d.startsWith(k+' '))return TR[k];return /final|FT/i.test(d)?(/pen/i.test(d)?'Final (penales)':/OT|AET|ET/.test(d)?'Final (prórroga)':'Final'):(TR[m.desc]||d||'Final')}
@@ -783,7 +794,13 @@ async function renderMatches(v,force){
     if(S.liveOnly)ms=ms.filter(m=>m.state==='in');
     const tools=`<div class="tools"><span class="sum">${live?live+' en vivo · ':''}${ms.length} ${ms.length===1?'partido':'partidos'}</span>${off===0?`<button class="chip${S.liveOnly?' on':''}" id="liveOnly">Solo en vivo</button>`:''}</div>`;
     v.innerHTML=tools+(ms.length?listHTML(ms):emptyBox(S.liveOnly?'No hay partidos en vivo ahora':'No hay partidos este día','Pruebe con otra fecha u otro deporte.'));
-  }catch(e){if(S.tab==='partidos')v.innerHTML=netErr()}
+  }catch(e){
+    if(S.tab!=='partidos')return;
+    const c=cache[sp+'|'+ymd(off)];
+    if(c&&c.m){let ms=c.m;const live=ms.filter(m=>m.state==='in').length;if(S.liveOnly)ms=ms.filter(m=>m.state==='in');
+      v.innerHTML=`<div class="tools"><span class="sum">${live?live+' en vivo · ':''}${ms.length} ${ms.length===1?'partido':'partidos'} · sin conexión</span></div>`+(ms.length?listHTML(ms):'');
+      if(force)toast('Sin internet: mostrando lo último que se cargó')}
+    else v.innerHTML=netErr()}
   finally{spin(false);setUpd()}
 }
 async function renderFavs(v,force){
@@ -969,7 +986,14 @@ function drawTop(scroll){
 const STAT={possessionPct:'Posesión',totalShots:'Tiros',shotsOnTarget:'Tiros al arco',wonCorners:'Tiros de esquina',foulsCommitted:'Faltas',yellowCards:'Amarillas',redCards:'Rojas',offsides:'Fueras de lugar',saves:'Atajadas',accuratePasses:'Pases acertados',totalPasses:'Pases',passPct:'Precisión de pase',totalCrosses:'Centros',accurateCrosses:'Centros acertados',blockedShots:'Tiros bloqueados',totalTackles:'Entradas',effectiveTackles:'Entradas ganadas',interceptions:'Intercepciones',totalClearance:'Despejes',effectiveClearance:'Despejes efectivos',totalLongBalls:'Balones largos',accurateLongBalls:'Balones largos acertados',penaltyKickGoals:'Goles de penal',penaltyKickShots:'Penales cobrados',shotPct:'Precisión de tiro',
   'fieldGoalsMade-fieldGoalsAttempted':'Tiros de campo','threePointFieldGoalsMade-threePointFieldGoalsAttempted':'Triples','freeThrowsMade-freeThrowsAttempted':'Tiros libres',fieldGoalPct:'% de campo',threePointFieldGoalPct:'% de triples',freeThrowPct:'% libres',totalRebounds:'Rebotes',offensiveRebounds:'Reb. ofensivos',defensiveRebounds:'Reb. defensivos',assists:'Asistencias',steals:'Robos',blocks:'Tapones',turnovers:'Pérdidas',fouls:'Faltas',
   hits:'Hits',runs:'Carreras',errors:'Errores',homeRuns:'Jonrones',strikeouts:'Ponches',totalYards:'Yardas totales',netPassingYards:'Yardas por pase',rushingYards:'Yardas por tierra',firstDowns:'Primeros downs',possessionTime:'Tiempo de posesión'};
-function openMatch(m){pushView({type:'match',m,tab:null,d:null})}
+function freshest(m){
+  let best=m;const look=x=>{if(x&&x!==best&&x.id===m.id&&x.sp===m.sp&&isOlder(best,x))best=x};
+  Object.keys(cache).forEach(k=>{const c=cache[k];if(Array.isArray(c.m))c.m.forEach(look);else if(c.m&&c.m.id)look(c.m)});
+  Object.values(leagueLive).forEach(l=>(l.evs||[]).forEach(look));
+  if(best!==m){applySnap(m,best);m._t=best._t||m._t}
+  return m;
+}
+function openMatch(m){pushView({type:'match',m:freshest(m),tab:null,d:null})}
 /* Tanda de penales: de la lista "shootout" de ESPN o, si no está, de las jugadas después de "start-shootout" */
 function shootoutOf(m,d){
   if(!d||m.sp!=='futbol')return null;
@@ -1903,12 +1927,22 @@ $('#shBody').addEventListener('click',e=>{
 $('#close').addEventListener('click',()=>{if(history.state&&history.state.sheet)history.back();else popView()});
 window.addEventListener('popstate',()=>{if(stack.length)popView()});
 
+/* El reloj de los partidos en vivo avanza en pantalla cada 20 s (sin gastar datos) */
+setInterval(()=>{
+  if(document.hidden)return;
+  const anyLive=Object.values(cache).some(c=>Array.isArray(c.m)&&c.m.some(m=>m.state==='in'));
+  if(!anyLive)return;
+  updateLiveBar();
+  const v=topV();
+  if(v&&v.type==='match'&&v.m.state==='in'&&v.loaded){const playing=[...document.querySelectorAll('#shBody video')].some(x=>!x.paused);if(!playing){const ss=document.querySelector('#shBody .hero .ss');if(ss)ss.textContent=stTxt(v.m)}}
+  else if(!v&&S.tab==='partidos')render(false);
+},20000);
 /* Se actualiza solo cada 30 s cuando hay partidos en vivo */
 setInterval(()=>{
   if(document.hidden||busy)return;
   const v=topV();
   if(v){
-    if(v.type==='match'&&v.m.state==='in')loadDetail(v);
+    if(v.type==='match'&&v.m.state==='in'&&Date.now()-(v.lastPoll||0)>18000)loadDetail(v);
     else if(v.type==='match'&&v.m.state==='pre'){const mins=(new Date(v.m.date)-Date.now())/60000;
       if(mins<=120&&(!luReady(v.d)||mins<=5)&&Date.now()-(v.lastPoll||0)>55000)loadDetail(v)}
     return}
@@ -1916,7 +1950,7 @@ setInterval(()=>{
   if(S.off!==0)return;
   const anyLive=Object.values(cache).some(c=>Array.isArray(c.m)&&c.m.some(m=>m.state==='in'));
   if(anyLive)render(true);
-},30000);
+},20000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!stack.length&&Date.now()-lastLoad>60000&&S.tab!=='tablas')render(true)});
 
 drawSports();
