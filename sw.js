@@ -1,6 +1,6 @@
 // Guarda la app en el celular para que abra rápido como app instalada.
 // Los marcadores (ESPN) siempre se piden a internet, nunca se guardan.
-const CACHE = 'marcadores-v33';
+const CACHE = 'marcadores-v34';
 const APP = ['./', './index.html', './manifest.json', './icono-192.png', './icono-512.png', './apple-icono.png'];
 
 self.addEventListener('install', e => {
@@ -20,4 +20,13 @@ self.addEventListener('fetch', e => {
       return r;
     }).catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
   );
+});
+
+// Al tocar una notificación de gol, abrir la app
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    for (const c of cs) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('./');
+  }));
 });
