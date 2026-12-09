@@ -361,7 +361,7 @@ tr.lvrow td{background:rgba(255,82,82,.08)}
 .tk{position:absolute;transform:translateX(-50%);font-size:10px;color:var(--mute);font-weight:600}
 .tk:first-child{transform:none}.tk:last-child{transform:translateX(-100%)}
 /* Penales */
-.pens{margin-top:4px;font-size:13px;font-weight:700;color:var(--ink);background:rgba(0,0,0,.3);border-radius:8px;padding:2px 8px;display:inline-block}
+.pens{margin:4px auto 0;font-size:13px;font-weight:700;color:var(--ink);background:rgba(0,0,0,.3);border-radius:8px;padding:2px 8px;display:block;width:max-content}
 .pkr{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
 .pkr:first-child{border-top:0}
 .pkr img{width:24px;height:24px;object-fit:contain}
@@ -394,6 +394,9 @@ tr.lvrow td{background:rgba(255,82,82,.08)}
 .lbn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}.lbn.r{text-align:right}
 .lb b{font:700 20px/1 "Barlow Condensed",sans-serif;white-space:nowrap;color:var(--ink)}
 .lb.gf{animation:gfl 1.2s ease-in-out 4}
+/* Ventana flotante */
+.pipb{display:flex;align-items:center;gap:6px;margin:10px auto 0;height:34px;padding:0 12px;border-radius:17px;background:rgba(3,20,12,.6);border:1px solid rgba(255,255,255,.3);font-size:13px;font-weight:700;white-space:nowrap}
+.pipb svg{width:17px;height:17px}
 /* Probabilidades */
 .prob{display:flex;height:34px;border-radius:10px;overflow:hidden;margin:6px 0 8px;font:700 14px/34px Barlow,sans-serif;text-align:center}
 .prob div{min-width:34px}
@@ -971,10 +974,11 @@ function heroHTML(m){
   const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
   const tm=t=>`<div class="tm">${m.tennis?`${img(t.logo,t.name)}<div class="nm">${esc(t.full||t.name)}</div>`:`<button class="nm" data-team="${teamRef(m.sp,m.lg,t)}">${img(t.logo,t.name)}<span>${esc(t.full||t.name)}</span></button>`}${t.id?`<button class="follow${isFav(m.sp,t.id)?' on':''}" data-follow="${esc(t.id)}">${isFav(m.sp,t.id)?'★ Siguiendo':'☆ Seguir'}</button>`:''}</div>`;
   const sc=m.state==='pre'?`<div class="sc num" style="font-size:30px;padding-top:16px">${esc(hhmm(m.date))}</div><div class="ss">${esc(dmy(m.date))}</div>`:m.tennis?`<div class="sc num" style="font-size:22px;padding-top:16px">${esc(a.score)}<br>${esc(b.score)}</div><div class="ss${m.state==='in'?' lv':''}">${esc(stTxt(m))}</div>`:`<div class="sc num">${esc(a.score)} - ${esc(b.score)}</div><div class="ss${m.state==='in'?' lv':''}">${esc(stTxt(m))}</div>`;
+  const pipBtn=!m.tennis&&m.state!=='post'&&('pictureInPictureEnabled' in document)?`<button class="pipb" data-pip="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg>${pipM&&pipM.id===m.id?'Cerrar':'Flotante'}</button>`:'';
   const so=m._so;const pens=so?`<div class="pens">Penales: ${soccerLike?so.h+' - '+so.a:so.a+' - '+so.h}</div>`:'';
   const ca=hexOk(a.color),cb=hexOk(b.color);
   const bg=ca||cb?` style="--ca:${ca||'#164a2e'};--cb:${cb||'#164a2e'}"`:'';
-  return `<div class="herow${bg?' tc':''}"${bg}><div class="hero">${tm(a)}<div>${sc}${pens}</div>${tm(b)}</div></div>`;
+  return `<div class="herow${bg?' tc':''}"${bg}><div class="hero">${tm(a)}<div>${sc}${pens}${pipBtn}</div>${tm(b)}</div></div>`;
 }
 async function loadDetail(v){
   const m=v.m;let d=null,sb=null;
@@ -1190,6 +1194,61 @@ function goalNext(){
   el.classList.add('on');
   try{navigator.vibrate&&navigator.vibrate(fav?[200,100,200,100,400]:[150])}catch(e){}
   setTimeout(()=>{el.classList.remove('on');setTimeout(goalNext,350)},fav?4200:3000);
+}
+
+/* ---------- Ventana flotante (imagen en imagen) ---------- */
+let pipM=null,pipVid=null,pipCv=null,pipT=0,pipD=0,pipGoal=0,pipPrev='';
+const pipImgs={};
+function pipImg(u){if(!u||!/^https:/.test(u))return null;if(pipImgs[u])return pipImgs[u].ok?pipImgs[u].im:null;
+  const im=new Image();im.crossOrigin='anonymous';pipImgs[u]={im,ok:false};im.onload=()=>{pipImgs[u].ok=true};im.src=u;return null}
+function pipDraw(){
+  const m=pipM;if(!m||!pipCv)return;const c=pipCv.getContext('2d');const W=pipCv.width,H=pipCv.height;
+  const soccerLike=m.sp==='futbol';const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
+  const ca=hexOk(a.color)||'#164a2e',cb=hexOk(b.color)||'#164a2e';
+  const g=c.createLinearGradient(0,0,W,0);g.addColorStop(0,ca);g.addColorStop(.42,'#03140c');g.addColorStop(.58,'#03140c');g.addColorStop(1,cb);
+  c.fillStyle=g;c.fillRect(0,0,W,H);c.fillStyle='rgba(3,20,12,.35)';c.fillRect(0,0,W,H);
+  const team=(t,x)=>{const im=pipImg(t.logo);
+    if(im){try{c.drawImage(im,x-42,38,84,84)}catch(e){}}
+    else{c.fillStyle=hexOk(t.color)||'#1fd16b';c.beginPath();c.arc(x,80,40,0,7);c.fill();c.fillStyle='#fff';c.font='700 30px "Barlow Condensed",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText((t.name||'').slice(0,3).toUpperCase(),x,82)}
+    c.fillStyle='#fff';c.font='700 25px Barlow,sans-serif';c.textAlign='center';c.textBaseline='alphabetic';
+    let n=t.name||'';while(c.measureText(n).width>150&&n.length>3)n=n.slice(0,-2);if(n!==(t.name||''))n+='…';c.fillText(n,x,158)};
+  team(a,88);team(b,W-88);
+  c.textAlign='center';c.fillStyle='#fff';c.font='700 86px "Barlow Condensed",sans-serif';c.textBaseline='alphabetic';
+  const sc=m.state==='pre'?hhmm(m.date):`${a.score||0} - ${b.score||0}`;
+  c.font=m.state==='pre'?'700 52px "Barlow Condensed",sans-serif':'700 86px "Barlow Condensed",sans-serif';
+  c.fillText(sc,W/2,112);
+  c.font='700 26px Barlow,sans-serif';c.fillStyle=m.state==='in'?'#ff6b6b':'#cfe7da';
+  const st=m.state==='in'?'● '+stTxt(m):m.state==='post'?'Final':'Hoy';c.fillText(st,W/2,150);
+  c.font='600 18px Barlow,sans-serif';c.fillStyle='rgba(255,255,255,.75)';c.fillText(m.lgName||'',W/2,30);
+  c.fillStyle='rgba(255,255,255,.6)';c.font='600 15px Barlow,sans-serif';c.fillText('Act. '+new Date(pipD||Date.now()).toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit'}),W/2,H-10);
+  if(Date.now()-pipGoal<8000&&Math.floor(Date.now()/500)%2===0){c.fillStyle='rgba(31,209,107,.92)';c.fillRect(0,H/2-38,W,76);c.fillStyle='#03140c';c.font='700 64px "Barlow Condensed",sans-serif';c.textBaseline='middle';c.fillText('¡GOOOL!',W/2,H/2+2);c.textBaseline='alphabetic'}
+}
+async function pipRefresh(){
+  const m=pipM;if(!m)return;
+  try{const x=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/scoreboard?dates=${localYmd(m.date)||ymd(0)}`);
+    const evs=(x.events||[]).map(e=>{const q=parseEvent(e,[m.lg,m.lgName],m.sp);q.lgName=m.lgName;return q});
+    const e=evs.find(e=>e.id===m.id);if(e)applySnap(m,e);leagueSync(m.sp,m.lg,evs,localYmd(m.date)||ymd(0));pipD=Date.now()}catch(err){}
+  const now=goalsOf(m);if(pipPrev!==''&&now>+pipPrev&&m.state==='in')pipGoal=Date.now();pipPrev=String(now);
+  pipDraw();
+}
+function pipStop(){clearInterval(pipT);pipT=0;try{pipVid&&pipVid.srcObject&&pipVid.srcObject.getTracks().forEach(t=>t.stop())}catch(e){}pipVid&&pipVid.remove();pipVid=null;pipCv=null;pipM=null;const v=topV();if(v&&v.type==='match')drawDetail(v)}
+async function pipStart(m){
+  if(!document.pictureInPictureEnabled){toast('Este navegador no permite ventanas flotantes');return}
+  if(document.pictureInPictureElement){try{await document.exitPictureInPicture()}catch(e){}}
+  pipM=m;pipPrev=goalsOf(m)+'';pipD=Date.now();
+  pipCv=document.createElement('canvas');pipCv.width=480;pipCv.height=270;
+  pipImg(m.home.logo);pipImg(m.away.logo);
+  pipDraw();
+  let stream;try{stream=pipCv.captureStream(4)}catch(e){toast('No se pudo crear la ventana flotante');pipM=null;return}
+  pipVid=document.createElement('video');pipVid.muted=true;pipVid.playsInline=true;pipVid.srcObject=stream;
+  pipVid.style.cssText='position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;bottom:0;left:0';document.body.appendChild(pipVid);
+  pipVid.addEventListener('leavepictureinpicture',pipStop);
+  try{await pipVid.play();await pipVid.requestPictureInPicture()}
+  catch(e){toast('No se pudo abrir la ventana flotante');pipStop();return}
+  let n=0;pipT=setInterval(()=>{pipDraw();if(++n%30===0&&pipM&&pipM.state!=='post')pipRefresh()},1000);
+  setTimeout(pipDraw,600);setTimeout(pipDraw,1500);
+  toast('Ventana flotante abierta: salga de la app y el marcador queda encima');
+  const v=topV();if(v&&v.type==='match')drawDetail(v);
 }
 
 let prevMs=[];
@@ -1671,6 +1730,7 @@ $('#shBody').addEventListener('click',e=>{
     const box=document.createElement('div');box.className='vth';box.appendChild(vid);
     vid.onerror=()=>{if(!x.web)return;const l=document.createElement('a');l.href=x.web;l.target='_blank';l.rel='noopener';l.textContent='Este video no abre aquí. Toque para verlo en ESPN ↗';l.style.cssText='position:absolute;inset:0;display:grid;place-items:center;color:#ffd23f;font-weight:700;text-align:center;padding:20px;background:#000';box.appendChild(l)};
     vb.replaceWith(box);vid.play().catch(()=>{})}return}
+  if(e.target.closest('[data-pip]')&&v.type==='match'){if(pipM&&pipM.id===v.m.id){try{document.exitPictureInPicture()}catch(err){}pipStop()}else pipStart(v.m);return}
   const sp_=e.target.closest('[data-setph]');if(sp_&&v.type==='player'){pickPhoto(v.sp,v.name,()=>{if(topV()===v)drawPlayer(v)});return}
   if(e.target.closest('[data-delph]')&&v.type==='player'){delete myPhotos[phKey(v.sp,v.name)];LS.set(MY_KEY,myPhotos);refreshPhoto(v.sp,v.name);drawPlayer(v);toast('Foto quitada');return}
   const fvb=e.target.closest('[data-fav]');if(fvb){try{const r=JSON.parse(fvb.dataset.fav);toggleFav(r.sp,r.lg,r)}catch(err){}if(v.type==='match')drawDetail(v);return}
