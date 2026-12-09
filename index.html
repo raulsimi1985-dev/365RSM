@@ -177,7 +177,8 @@ tr.fav td{background:rgba(31,209,107,.08)}
 .thero .form{margin-top:8px}
 .follow{height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--mute);text-align:center}
 .follow.on{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
-.dtabs{max-width:760px;margin:6px auto 0;padding:0 14px;display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.dtabs{max-width:760px;margin:6px auto 0;padding:0 14px;display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;position:sticky;top:calc(64px + env(safe-area-inset-top));z-index:2;background:var(--bg)}
+.dtabs::-webkit-scrollbar{display:none}
 .dtabs button{flex:none;height:44px;padding:0 10px;font-weight:600;color:var(--mute);border-bottom:3px solid transparent}
 .dtabs .on{color:var(--ink);border-color:var(--acc)}
 .dbody{max-width:760px;margin:0 auto;padding:14px}
@@ -378,10 +379,14 @@ tr.lvrow td{background:rgba(255,82,82,.08)}
 .pkl i{font-style:normal;font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px}
 .pkl i.ok{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}.pkl i.no{background:rgba(255,82,82,.18);color:var(--live)}
 /* Barra en vivo */
-.lbarw{display:grid;gap:6px;padding:0 14px}
+.lbarw{display:flex;gap:8px;padding:0 14px;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}
+.lbarw::-webkit-scrollbar{display:none}
+.lbarw .lb{flex:0 0 min(300px,82vw);scroll-snap-align:start}
+.lbarw.one .lb{flex:1 1 auto}
+.lb.fv{border-color:var(--acc);background:linear-gradient(90deg,rgba(255,82,82,.2),color-mix(in srgb,var(--acc) 18%,var(--card2)))}
 .lbarw:empty{display:none}
 .lbarw:not(:empty){padding-bottom:8px}
-.lbarw.sh:not(:empty){padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:calc(64px + env(safe-area-inset-top));z-index:2}
+.lbarw.sh:not(:empty){padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line)}
 .lb{display:flex;align-items:center;gap:8px;width:100%;height:44px;padding:0 12px;border-radius:14px;background:linear-gradient(90deg,rgba(255,82,82,.18),var(--card2));border:1px solid rgba(255,82,82,.35);font-size:14px;font-weight:600}
 .lb img{width:22px;height:22px;object-fit:contain;flex:none}
 .lbm{color:var(--live);font-weight:700;font-size:13px;min-width:34px;white-space:nowrap}
@@ -1005,7 +1010,11 @@ async function loadDetail(v){
   if(topV()===v&&!playing)drawDetail(v);
   updateLiveBar();
 }
-function drawDetail(v){
+function keepTabs(fn){const t=document.querySelector('#shBody .dtabs');const sl=t?t.scrollLeft:0;const sy=$('#sheet').scrollTop;fn();
+  const n=document.querySelector('#shBody .dtabs');if(n){n.scrollLeft=sl;const on=n.querySelector('.on');if(on){const l=on.offsetLeft,r=l+on.offsetWidth;if(l<n.scrollLeft+16||r>n.scrollLeft+n.clientWidth-16)n.scrollTo({left:l-(n.clientWidth-on.offsetWidth)/2,behavior:'smooth'})}}
+  $('#sheet').scrollTop=sy;}
+function drawDetail(v){keepTabs(()=>drawDetail0(v))}
+function drawDetail0(v){
   const m=v.m,d=v.d||{};
   let body;
   if(!v.loaded){$('#shBody').innerHTML=heroHTML(m)+`<div class="dbody">${skel(2)}</div>`;return}
@@ -1094,20 +1103,22 @@ function leagueSync(sp,lg,evs,day){
 /* ---------- Barra en vivo de sus equipos ---------- */
 let lbMs=[];
 function favLiveNow(){
-  const out={};const add=x=>{if(!x||x.state!=='in'||x.tennis)return;if(!(isFav(x.sp,x.home.id)||isFav(x.sp,x.away.id)))return;const k=x.sp+x.id;if(!out[k]||isOlder(out[k],x))out[k]=x};
+  const out={};const add=x=>{if(!x||x.state!=='in'||x.tennis)return;const k=x.sp+x.id;if(!out[k]||isOlder(out[k],x))out[k]=x};
   Object.keys(cache).forEach(k=>{if(k.endsWith('|'+ymd(0))&&Array.isArray(cache[k].m))cache[k].m.forEach(add);if(k.startsWith('next|')&&cache[k].m)add(cache[k].m)});
   Object.values(leagueLive).forEach(l=>(l.evs||[]).forEach(add));
   nextMs.forEach(add);
-  return Object.values(out).sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(0,2);
+  const fv=x=>(isFav(x.sp,x.home.id)||isFav(x.sp,x.away.id))?0:1;
+  const lgIdx=x=>{const L=SPORTS[x.sp].leagues.findIndex(l=>l[0]===x.lg);return (Object.keys(SPORTS).indexOf(x.sp))*100+(L<0?99:L)};
+  return Object.values(out).sort((a,b)=>fv(a)-fv(b)||lgIdx(a)-lgIdx(b)||new Date(a.date)-new Date(b.date)).slice(0,20);
 }
 function updateLiveBar(){
   lbMs=favLiveNow();
   const top=topV();const openId=top&&top.type==='match'?top.m.id:'';
   const html=ms=>ms.map(m=>{const i=lbMs.indexOf(m);const soccerLike=m.sp==='futbol';const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
-    return `<button class="lb${m.goalAt&&Date.now()-m.goalAt<8000?' gf':''}" data-lb="${i}"><span class="lbm">${esc(stTxt(m))}</span>${img(a.logo)}<span class="lbn">${esc(a.name)}</span><b>${esc(a.score)} - ${esc(b.score)}</b><span class="lbn r">${esc(b.name)}</span>${img(b.logo)}</button>`}).join('');
+    return `<button class="lb${m.goalAt&&Date.now()-m.goalAt<8000?' gf':''}${isFav(m.sp,m.home.id)||isFav(m.sp,m.away.id)?' fv':''}" data-lb="${i}"><span class="lbm">${esc(stTxt(m))}</span>${img(a.logo)}<span class="lbn">${esc(a.name)}</span><b>${esc(a.score)} - ${esc(b.score)}</b><span class="lbn r">${esc(b.name)}</span>${img(b.logo)}</button>`}).join('');
   const b1=$('#lbar'),b2=$('#lbar2');
-  if(b1)b1.innerHTML=html(lbMs);
-  if(b2)b2.innerHTML=html(lbMs.filter(m=>m.id!==openId));
+  const put=(el,ms)=>{if(!el)return;const sl=el.scrollLeft;el.innerHTML=html(ms);el.scrollLeft=sl;el.classList.toggle('one',ms.length===1)};
+  put(b1,lbMs);put(b2,lbMs.filter(m=>m.id!==openId));
 }
 async function liveBarTick(){
   const ms=favLiveNow();if(!ms.length)return;
@@ -1413,7 +1424,8 @@ async function loadTeam(v,force){
 function teamForm(v){
   return v.items.filter(m=>m.state==='post').sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,5).reverse().map(m=>badge(resultFor(m,v.id))).join('');
 }
-function drawTeam(v){
+function drawTeam(v){keepTabs(()=>drawTeam0(v))}
+function drawTeam0(v){
   const f=isFav(v.sp,v.id);
   const hero=`<div class="thero">${img(v.logo,v.name)}<div><h2>${esc(v.name)}</h2><button class="follow${f?' on':''}" data-tfollow="1">${f?'★ Siguiendo':'☆ Seguir'}</button>${v.loaded&&teamForm(v)?`<div class="form" title="Últimos 5">${teamForm(v)}</div>`:''}</div></div>`;
   if(!v.loaded){$('#shBody').innerHTML=hero+`<div class="dbody">${skel(4)}</div>`;return}
@@ -1665,7 +1677,7 @@ $('#shBody').addEventListener('click',e=>{
   const pm=e.target.closest('[data-pm]');if(pm&&v.type==='match'){const x=prevMs[+pm.dataset.pm];if(x&&x.id&&x.id!==v.m.id)openMatch({...x,home:{...x.home},away:{...x.away}});return}
   const pl=e.target.closest('[data-player]');if(pl){try{openPlayer(JSON.parse(pl.dataset.player))}catch(err){}return}
   const lu=e.target.closest('[data-lu]');if(lu&&v.type==='match'){v.lu=lu.dataset.lu;drawDetail(v);return}
-  const t=e.target.closest('[data-dt]');if(t){v.tab=t.dataset.dt;v.userTab=true;drawDetail(v);return}
+  const t=e.target.closest('[data-dt]');if(t){v.tab=t.dataset.dt;v.userTab=true;drawDetail(v);const tb=document.querySelector('#shBody .dtabs');if(tb){const sh=$('#sheet');const y=tb.getBoundingClientRect().top;if(y<60)sh.scrollTop+=y-70}return}
   const tt=e.target.closest('[data-tt]');if(tt){v.tab=tt.dataset.tt;drawTeam(v);return}
   const f=e.target.closest('[data-follow]');if(f&&v.type==='match'){const m=v.m;const tm=m.home.id===f.dataset.follow?m.home:m.away;toggleFav(m.sp,m.lg,tm);drawDetail(v);return}
   if(e.target.closest('[data-tfollow]')&&v.type==='team'){toggleFav(v.sp,v.lg,{id:v.id,name:v.name,full:v.name,logo:v.logo});drawTeam(v);return}
