@@ -93,12 +93,16 @@ main{max-width:760px;margin:0 auto;padding:12px 12px 20px}
 .lgh{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;font-weight:700;font-size:16px;background:var(--card2)}
 .lgh small{display:block;font-weight:500;font-size:12px;color:var(--acc);opacity:.85}
 .lgh span{color:var(--mute);font-weight:500;font-size:13px;white-space:nowrap}
-.m{display:grid;grid-template-columns:66px minmax(0,1fr);gap:10px;align-items:center;width:100%;text-align:left;padding:13px 14px;border-top:1px solid var(--line)}
+.m{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:center;width:100%;text-align:left;padding:13px 14px;border-top:1px solid var(--line)}
 .lg .m:first-of-type,.box .m:first-child{border-top:0}
 .m:active{background:var(--card2)}
 .st{font-size:14px;color:var(--mute);text-align:center;line-height:1.25;font-weight:600}
 .st .dd{display:block;color:var(--ink);font-weight:600}
 .st .lv{color:var(--live);font-weight:700;font-size:15px;display:block}
+.st{overflow:hidden;overflow-wrap:anywhere}
+.st .long{display:block;font-size:12px;line-height:1.15}
+.st .lv.long{font-size:12px;line-height:1.15}
+.st .lv.long::before{display:block;margin:0 auto 3px}
 .st .lv::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--live);margin-right:4px;vertical-align:1px;animation:pl 1.4s infinite}
 @keyframes pl{50%{opacity:.25}}
 .tl{display:flex;align-items:center;gap:10px;min-height:34px}
@@ -713,12 +717,13 @@ function rowHTML(m,attr,opt){
   const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
   const live=m.state==='in',post=m.state==='post';
   const gf=m.goalAt&&Date.now()-m.goalAt<8000;
-  let st=live?`<span class="lv">${esc(stTxt(m))}</span>`:esc(stTxt(m));
+  const stx=stTxt(m);
+  let st=live?`<span class="lv${stx.length>6?' long':''}">${esc(stx)}</span>`:`<span class="${stx.length>9?'long':''}">${esc(stx)}</span>`;
   if(opt.date)st=`<span class="dd">${esc(dmy(m.date))}</span>${st}`;
   if(m.state==='pre'&&luSeen[m.id])st+=luViewed[m.id]?'<span class="lut vw">Alineación</span>':'<span class="lut">Alineación</span>';
   const line=t=>`<div class="tl${post&&t.winner?' w':''}">${img(t.logo)}<span class="n">${esc(t.name)}</span>${isFav(m.sp,t.id)?'<span class="fv" aria-label="favorito">★</span>':''}<em>${m.state==='pre'?'':esc(t.score)}</em></div>`;
   const rb=opt.forId?badge(resultFor(m,opt.forId)):'';
-  return `<button class="m${live?' live':''}${post?' done':''}${gf?' gf':''}" ${attr}${rb?' style="grid-template-columns:64px minmax(0,1fr) 24px"':''}><div class="st">${st}</div><div>${opt.comp&&m.lgName?`<small class="cmp">${esc(m.lgName)}</small>`:''}${line(a)}${line(b)}</div>${rb}</button>`;
+  return `<button class="m${live?' live':''}${post?' done':''}${gf?' gf':''}" ${attr}${rb?' style="grid-template-columns:72px minmax(0,1fr) 24px"':''}><div class="st">${st}</div><div>${opt.comp&&m.lgName?`<small class="cmp">${esc(m.lgName)}</small>`:''}${line(a)}${line(b)}</div>${rb}</button>`;
 }
 function listHTML(ms){
   shown=ms;
@@ -1153,7 +1158,7 @@ function updateLiveBar(){
   lbMs=favLiveNow();
   const top=topV();const openId=top&&top.type==='match'?top.m.id:'';
   const html=ms=>ms.map(m=>{const i=lbMs.indexOf(m);const soccerLike=m.sp==='futbol';const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
-    return `<button class="lb${m.goalAt&&Date.now()-m.goalAt<8000?' gf':''}${isFav(m.sp,m.home.id)||isFav(m.sp,m.away.id)?' fv':''}" data-lb="${i}"><span class="lbm">${esc(stTxt(m))}</span>${img(a.logo)}<span class="lbn">${esc(a.name)}</span><b>${esc(a.score)} - ${esc(b.score)}</b><span class="lbn r">${esc(b.name)}</span>${img(b.logo)}</button>`}).join('');
+    return `<button class="lb${m.goalAt&&Date.now()-m.goalAt<8000?' gf':''}${isFav(m.sp,m.home.id)||isFav(m.sp,m.away.id)?' fv':''}" data-lb="${i}"><span class="lbm">${esc(({'Entretiempo':'ET','Medio tiempo':'MT','Final (penales)':'Pen.','Final (prórroga)':'Final'})[stTxt(m)]||stTxt(m))}</span>${img(a.logo)}<span class="lbn">${esc(a.name)}</span><b>${esc(a.score)} - ${esc(b.score)}</b><span class="lbn r">${esc(b.name)}</span>${img(b.logo)}</button>`}).join('');
   const b1=$('#lbar'),b2=$('#lbar2');
   const put=(el,ms)=>{if(!el)return;const sl=el.scrollLeft;el.innerHTML=html(ms);el.scrollLeft=sl;el.classList.toggle('one',ms.length===1)};
   put(b1,lbMs);put(b2,lbMs.filter(m=>m.id!==openId));

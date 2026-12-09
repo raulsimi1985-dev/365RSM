@@ -1,6 +1,6 @@
 // Guarda la app en el celular para que abra rápido como app instalada.
 // Los marcadores (ESPN) siempre se piden a internet, nunca se guardan.
-const CACHE = 'marcadores-v27';
+const CACHE = 'marcadores-v28';
 const APP = ['./', './index.html', './manifest.json', './icono-192.png', './icono-512.png', './apple-icono.png'];
 
 self.addEventListener('install', e => {
