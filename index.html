@@ -277,6 +277,8 @@ tr.fav td{background:rgba(255,210,63,.08)}
 .cr .yr{font-family:"Barlow Condensed",sans-serif;font-weight:700;color:var(--mute);white-space:nowrap}
 .bio{font-size:15px;line-height:1.55;color:var(--ink)}
 /* Tabla en vivo */
+tr.hl td{background:rgba(255,210,63,.16)}
+tr.hl td:nth-child(2) span{font-weight:700;color:var(--acc)}
 tr.lvrow td{background:rgba(255,82,82,.08)}
 .lvs{display:inline-block;margin-left:6px;font-size:12px;font-weight:700;color:var(--live);white-space:nowrap}
 .mv{display:inline-block;width:12px;font-size:10px;margin-left:2px}
@@ -731,7 +733,8 @@ async function renderTables(v,force){
   finally{spin(false)}
 }
 let tableLive=false;
-function standHTML(sp,lg,groups,live){
+function standHTML(sp,lg,groups,live,hl){
+  hl=hl||[];
   live=live||[];
   const soccer=sp==='futbol';
   const cols=soccer?[['PJ','gamesPlayed'],['G','wins'],['E','ties'],['P','losses'],['DG','pointDifferential'],['Pts','points']]:[['G','wins'],['P','losses'],['%','winPercent'],['Dif','gamesBehind']];
@@ -768,7 +771,7 @@ function standHTML(sp,lg,groups,live){
       const t=team({team:e.team});if(!t.logo&&e.logo)t.logo=(e.logo[0]&&e.logo[0].href)||'';const f=isFav(sp,t.id);
       const A=adj[t.id],mvv=move[t.id]||0;
       const cell=n=>A&&n in A?(n==='pointDifferential'&&A[n]>0?'+'+A[n]:String(A[n])):gv(e,n);
-      return `<tr class="${f?'fav':''}${A?' lvrow':''}"><td>${i+1}${mvv?`<span class="mv ${mvv>0?'up':'dn'}">${mvv>0?'▲':'▼'}</span>`:''}</td><td><button class="tmb" data-team="${teamRef(sp,lg[0],t)}">${img(t.logo)}<span>${esc(t.name)}</span>${lvMark[t.id]?`<span class="lvs">● ${esc(lvMark[t.id])}</span>`:''}</button></td>${cols.map((c,j)=>`<td class="${j===cols.length-1&&soccer?'pts':''}">${esc(cell(c[1]))}</td>`).join('')}<td><button class="sbtn${f?' on':''}" data-fav="${teamRef(sp,lg[0],t)}" aria-label="Seguir">${f?'★':'☆'}</button></td></tr>`}).join('')}</tbody></table></div></section>`;
+      return `<tr class="${f?'fav':''}${A?' lvrow':''}${hl.includes(String(t.id))?' hl':''}"><td>${i+1}${mvv?`<span class="mv ${mvv>0?'up':'dn'}">${mvv>0?'▲':'▼'}</span>`:''}</td><td><button class="tmb" data-team="${teamRef(sp,lg[0],t)}">${img(t.logo)}<span>${esc(t.name)}</span>${lvMark[t.id]?`<span class="lvs">● ${esc(lvMark[t.id])}</span>`:''}</button></td>${cols.map((c,j)=>`<td class="${j===cols.length-1&&soccer?'pts':''}">${esc(cell(c[1]))}</td>`).join('')}<td><button class="sbtn${f?' on':''}" data-fav="${teamRef(sp,lg[0],t)}" aria-label="Seguir">${f?'★':'☆'}</button></td></tr>`}).join('')}</tbody></table></div></section>`;
   }).join('');
 }
 
@@ -832,9 +835,10 @@ function drawDetail(v){
   const hasLU=(d.rosters||[]).some(r=>(r.roster||[]).length);
   const hasCom=(d.commentary||[]).some(c=>c.text);
   const hasVid=vidList(d).length>0;
-  const tabs=[hasPrev&&['pre','Previa'],['res','Resumen'],hasCom&&['nar','Minuto a minuto'],hasVid&&['vid','Videos'],hasStats&&['est','Estadísticas'],hasLU&&['ali','Alineaciones']].filter(Boolean);
+  const hasTab=!m.tennis&&!NO_TABLE.includes(m.lg)&&!!lgOf(m.sp,m.lg);
+  const tabs=[hasPrev&&['pre','Previa'],['res','Resumen'],hasCom&&['nar','Minuto a minuto'],hasVid&&['vid','Videos'],hasStats&&['est','Estadísticas'],hasLU&&['ali','Alineaciones'],hasTab&&['tab','Tabla']].filter(Boolean);
   if(!v.tab||!tabs.find(t=>t[0]===v.tab))v.tab=(m.state==='pre'&&hasLU)?'ali':(m.state==='pre'&&hasPrev)?'pre':(m.state==='in'&&hasCom)?'nar':'res';
-  body=v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d,v):summaryHTML(m,d);
+  body=v.tab==='tab'?matchTableHTML(v):v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d,v):summaryHTML(m,d);
   $('#shBody').innerHTML=heroHTML(m)+(tabs.length>1?`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-dt="${t[0]}">${t[1]}</button>`).join('')}</div>`:'')+`<div class="dbody">${body}</div>`;
 }
 function oddsHTML(m,d){
@@ -889,6 +893,25 @@ async function luWatch(){
   }
 }
 setInterval(luWatch,120000);setTimeout(luWatch,8000);
+
+/* ---------- Tabla dentro del partido ---------- */
+function matchTableHTML(v){
+  const m=v.m,lg=lgOf(m.sp,m.lg);
+  const key='tab|'+m.sp+'|'+m.lg;
+  const c=cache[key];
+  if(!c||Date.now()-c.t>300000){
+    if(!v.tabLoading){v.tabLoading=true;
+      getJSON(`${API2}${SPORTS[m.sp].path}/${m.lg}/standings`).then(d=>{cache[key]={t:Date.now(),g:flatStand(d,[])}}).catch(()=>{v.tabErr=true}).finally(()=>{v.tabLoading=false;if(topV()===v&&v.tab==='tab')drawDetail(v)});}
+    if(!c)return v.tabErr?netErr():skel(4);
+  }
+  let groups=[...c.g];
+  if(!groups.length)return emptyBox('Sin tabla por ahora','ESPN todavía no tiene la tabla de este torneo.');
+  const ids=[m.home.id,m.away.id];
+  const has=g=>g.entries.some(e=>ids.includes(String(e.team&&e.team.id)));
+  if(groups.length>1)groups.sort((a,b)=>has(b)-has(a));
+  const live=m.state==='in'&&m.sp==='futbol'?[m]:[];
+  return `<p class="note">${esc(lg[1])} · ${esc(m.home.name)} y ${esc(m.away.name)} salen resaltados en amarillo.${live.length?' La tabla se mueve con el marcador en vivo.':''}</p>`+standHTML(m.sp,lg,groups,live,ids);
+}
 
 let prevMs=[];
 function previaHTML(m,d){
@@ -1340,6 +1363,7 @@ $('#shBody').addEventListener('click',e=>{
     vb.replaceWith(box);vid.play().catch(()=>{})}return}
   const sp_=e.target.closest('[data-setph]');if(sp_&&v.type==='player'){pickPhoto(v.sp,v.name,()=>{if(topV()===v)drawPlayer(v)});return}
   if(e.target.closest('[data-delph]')&&v.type==='player'){delete myPhotos[phKey(v.sp,v.name)];LS.set(MY_KEY,myPhotos);refreshPhoto(v.sp,v.name);drawPlayer(v);toast('Foto quitada');return}
+  const fvb=e.target.closest('[data-fav]');if(fvb){try{const r=JSON.parse(fvb.dataset.fav);toggleFav(r.sp,r.lg,r)}catch(err){}if(v.type==='match')drawDetail(v);return}
   const pm=e.target.closest('[data-pm]');if(pm&&v.type==='match'){const x=prevMs[+pm.dataset.pm];if(x&&x.id&&x.id!==v.m.id)openMatch({...x,home:{...x.home},away:{...x.away}});return}
   const pl=e.target.closest('[data-player]');if(pl){try{openPlayer(JSON.parse(pl.dataset.player))}catch(err){}return}
   const lu=e.target.closest('[data-lu]');if(lu&&v.type==='match'){v.lu=lu.dataset.lu;drawDetail(v);return}
