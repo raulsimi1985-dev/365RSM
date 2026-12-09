@@ -791,7 +791,7 @@ async function renderTables(v,force){
     const key='tab|'+sp+'|'+lg[0];let groups=cache[key]&&!force&&Date.now()-cache[key].t<300000?cache[key].g:null;
     if(!groups){const d=await getJSON(`${API2}${D.path}/${lg[0]}/standings`);groups=flatStand(d,[]);cache[key]={t:Date.now(),g:groups}}
     let live=[];
-    if(sp==='futbol'){try{live=(await loadSport(sp,0,force)).filter(m=>m.lg===lg[0]&&m.state==='in')}catch(e){}}
+    if(sp==='futbol'){try{const all=await loadSport(sp,0,force);const one=all.find(m=>m.lg===lg[0]);live=one?liveInLeague({...one,state:'pre',id:'__'}):[]}catch(e){}}
     tableLive=live.length>0;
     if(S.tab!=='tablas'||S.sport!==sp)return;
     const lvn=live.length?`<div class="lvnote">Tabla en vivo: se mueve con ${live.length===1?'el partido que se está jugando':'los '+live.length+' partidos que se están jugando'}. Es provisional hasta que terminen.</div>`:'';
@@ -882,7 +882,10 @@ async function loadDetail(v){
   const m=v.m;let d=null,sb=null;
   if(!m.tennis){
     const day=localYmd(m.date)||ymd(0);
-    const sbP=getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/scoreboard?dates=${day}`).then(x=>{const e=(x.events||[]).find(e=>String(e.id)===String(m.id));return e?parseEvent(e,[m.lg,m.lgName],m.sp):null}).catch(()=>null);
+    const sbP=getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/scoreboard?dates=${day}`).then(x=>{
+      const evs=(x.events||[]).map(e=>{const q=parseEvent(e,[m.lg,m.lgName],m.sp);q.lgName=m.lgName;return q});
+      leagueSync(m.sp,m.lg,evs,day);
+      return evs.find(e=>String(e.id)===String(m.id))||null}).catch(()=>null);
     try{d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}&lang=es&region=co`)}catch(e){d=null}
     sb=await sbP;
     if((!d||!d.header)&&m.sp==='futbol'){try{d=await getJSON(`${API}soccer/all/summary?event=${m.id}&lang=es&region=co`)}catch(e){}}}
@@ -983,6 +986,25 @@ async function luWatch(){
 }
 setInterval(luWatch,120000);setTimeout(luWatch,8000);
 
+/* Mantiene al día, en la lista guardada, todos los partidos de una liga */
+const leagueLive={};
+function leagueSync(sp,lg,evs,day){
+  const key=sp+'|'+day;const c=cache[key];
+  evs.forEach(e=>{
+    if(c&&c.m){const li=c.m.find(x=>x.id===e.id);if(li)applySnap(li,e);else c.m.push(e)}
+  });
+  leagueLive[sp+'|'+lg+'|'+day]={t:Date.now(),evs};
+}
+function liveInLeague(m){
+  const day=ymd(0);const out={};
+  const add=x=>{if(!x||x.lg!==m.lg||x.state!=='in')return;const o=out[x.id];if(!o||isOlder(o,x))out[x.id]=x};
+  ((cache[m.sp+'|'+day]||{}).m||[]).forEach(add);
+  ((leagueLive[m.sp+'|'+m.lg+'|'+day]||{}).evs||[]).forEach(add);
+  if(m.state==='in')add(m);
+  delete out[m.id];if(m.state==='in')out[m.id]=m;
+  return Object.values(out);
+}
+
 /* ---------- Tabla dentro del partido ---------- */
 function matchTableHTML(v){
   const m=v.m,lg=lgOf(m.sp,m.lg);
@@ -998,8 +1020,8 @@ function matchTableHTML(v){
   const ids=[m.home.id,m.away.id];
   const has=g=>g.entries.some(e=>ids.includes(String(e.team&&e.team.id)));
   if(groups.length>1)groups.sort((a,b)=>has(b)-has(a));
-  const live=m.state==='in'&&m.sp==='futbol'?[m]:[];
-  return `<p class="note">${esc(lg[1])} · ${esc(m.home.name)} y ${esc(m.away.name)} salen resaltados en amarillo.${live.length?' La tabla se mueve con el marcador en vivo.':''}</p>`+standHTML(m.sp,lg,groups,live,ids);
+  const live=m.sp==='futbol'?liveInLeague(m):[];
+  return `<p class="note">${esc(lg[1])} · ${esc(m.home.name)} y ${esc(m.away.name)} salen resaltados en amarillo.${live.length?` La tabla se mueve con ${live.length===1?'el partido':'los '+live.length+' partidos'} en vivo del torneo.`:''}</p>`+standHTML(m.sp,lg,groups,live,ids);
 }
 
 /* ---------- ¡GOL! ---------- */
