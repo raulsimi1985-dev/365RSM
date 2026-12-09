@@ -1015,10 +1015,11 @@ function heroHTML(m){
   const tm=t=>`<div class="tm">${m.tennis?`${img(t.logo,t.name)}<div class="nm">${esc(t.full||t.name)}</div>`:`<button class="nm" data-team="${teamRef(m.sp,m.lg,t)}">${img(t.logo,t.name)}<span>${esc(t.full||t.name)}</span></button>`}${t.id?`<button class="follow${isFav(m.sp,t.id)?' on':''}" data-follow="${esc(t.id)}">${isFav(m.sp,t.id)?'★ Siguiendo':'☆ Seguir'}</button>`:''}</div>`;
   const sc=m.state==='pre'?`<div class="sc num" style="font-size:30px;padding-top:16px">${esc(hhmm(m.date))}</div><div class="ss">${esc(dmy(m.date))}</div>`:m.tennis?`<div class="sc num" style="font-size:22px;padding-top:16px">${esc(a.score)}<br>${esc(b.score)}</div><div class="ss${m.state==='in'?' lv':''}">${esc(stTxt(m))}</div>`:`<div class="sc num">${esc(a.score)} - ${esc(b.score)}</div><div class="ss${m.state==='in'?' lv':''}">${esc(stTxt(m))}</div>`;
   const pipBtn=!m.tennis&&m.state!=='post'&&('pictureInPictureEnabled' in document)?`<button class="pipb" data-pip="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg>${pipM&&pipM.id===m.id?'Cerrar':'Flotante'}</button>`:'';
+  const vozBtn=pipM&&pipM.id===m.id&&m.sp==='futbol'&&('speechSynthesis' in window)?`<button class="pipb" data-voz="1">${voz.on?'Voz: activada':'Voz: silenciada'}</button>`:'';
   const so=m._so;const pens=so?`<div class="pens">Penales: ${soccerLike?so.h+' - '+so.a:so.a+' - '+so.h}</div>`:'';
   const ca=hexOk(a.color),cb=hexOk(b.color);
   const bg=ca||cb?` style="--ca:${ca||'#164a2e'};--cb:${cb||'#164a2e'}"`:'';
-  return `<div class="herow${bg?' tc':''}"${bg}><div class="hero">${tm(a)}<div>${sc}${pens}${pipBtn}</div>${tm(b)}</div></div>`;
+  return `<div class="herow${bg?' tc':''}"${bg}><div class="hero">${tm(a)}<div>${sc}${pens}${pipBtn}${vozBtn}</div>${tm(b)}</div></div>`;
 }
 async function loadDetail(v){
   const m=v.m;let d=null,sb=null;
@@ -1263,12 +1264,76 @@ function pipDraw(){
   c.fillStyle='rgba(255,255,255,.6)';c.font='600 15px Barlow,sans-serif';c.fillText('Act. '+new Date(pipD||Date.now()).toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit'}),W/2,H-10);
   if(Date.now()-pipGoal<8000&&Math.floor(Date.now()/500)%2===0){c.fillStyle='rgba(31,209,107,.92)';c.fillRect(0,H/2-38,W,76);c.fillStyle='#03140c';c.font='700 64px "Barlow Condensed",sans-serif';c.textBaseline='middle';c.fillText('¡GOOOL!',W/2,H/2+2);c.textBaseline='alphabetic'}
 }
+/* ---------- Narrador en voz del partido en ventana flotante ---------- */
+let voz={on:LS.get('mv_voz',true),seen:{},said:{home:0,away:0},state:'',first:true};
+let vozVoice=null;
+function vozPick(){try{const vs=speechSynthesis.getVoices();vozVoice=['es-CO','es-US','es-MX','es-419','es-ES'].map(l=>vs.find(v=>v.lang===l||v.lang.replace('_','-')===l)).find(Boolean)||vs.find(v=>/^es/i.test(v.lang))||null}catch(e){}}
+if('speechSynthesis' in window){vozPick();try{speechSynthesis.onvoiceschanged=vozPick}catch(e){}}
+function say(t,loud){
+  if(!voz.on||!('speechSynthesis' in window)||!t)return;
+  try{const u=new SpeechSynthesisUtterance(t);u.lang=(vozVoice&&vozVoice.lang)||'es-CO';if(vozVoice)u.voice=vozVoice;u.volume=1;u.rate=loud?1.05:1;u.pitch=loud?1.25:1;speechSynthesis.speak(u)}catch(e){}
+}
+const minTxt=k=>{const t=evMin(k);if(!t)return '';return 'minuto '+t.b+(t.x?' más '+t.x:'')};
+function scoreTxt(m){const h=parseInt(m.home.score,10)||0,a=parseInt(m.away.score,10)||0;
+  if(h===a)return `Van empatados ${h} a ${a}.`;return `${m.home.full||m.home.name} ${h}, ${m.away.full||m.away.name} ${a}.`}
+function vozReset(m){voz.seen={};voz.said={home:parseInt(m.home.score,10)||0,away:parseInt(m.away.score,10)||0};voz.state=m.state;voz.first=true}
+function vozEvents(m,d){
+  const all=(d&&d.keyEvents)||[];
+  const tn=id=>String(id)===m.home.id?(m.home.full||m.home.name):String(id)===m.away.id?(m.away.full||m.away.name):'';
+  const side=id=>String(id)===m.home.id?'home':String(id)===m.away.id?'away':'';
+  const out=[];
+  all.forEach((k,i)=>{
+    if(!k.type)return;const ty=String(k.type.type||'').toLowerCase();
+    const ps=(k.participants||[]).map(p=>p.athlete&&p.athlete.displayName).filter(Boolean);
+    const key=ty+'|'+((k.clock&&k.clock.displayValue)||'')+'|'+(ps[0]||'')+'|'+((k.team&&k.team.id)||i);
+    if(voz.seen[key])return;voz.seen[key]=1;
+    if(voz.first)return;                                   // lo que ya pasó antes de abrir la ventana no se narra
+    const team=k.team?tn(k.team.id):'',sd=k.team?side(k.team.id):'',mn=minTxt(k);
+    if(/shootout/.test(ty)){out.push(['¡Empieza la tanda de penales!',true]);return}
+    if(/own-goal|own goal/.test(ty)){const fav=sd==='home'?'away':'home';
+      if(voz.said[fav]<(parseInt(m[fav].score,10)||0)){voz.said[fav]++;out.push([`¡Gooool! Autogol de ${ps[0]||'un jugador'} de ${team}, ${mn}. ${scoreTxt(m)}`,true])}
+      else out.push([`El gol fue autogol de ${ps[0]||'un jugador'} de ${team}.`]);return}
+    if(/goal|scored/.test(ty)&&!/miss|saved/.test(ty)){
+      const pen=/penalty/.test(ty)?', de penal':'';const as=ps[1]?`, con asistencia de ${ps[1]}`:'';
+      if(sd&&voz.said[sd]<(parseInt(m[sd].score,10)||0)){voz.said[sd]++;out.push([`¡Goooool de ${team}! Anota ${ps[0]||'su jugador'}${pen}${as}, ${mn}. ${scoreTxt(m)}`,true])}
+      else out.push([`El gol de ${team} lo marcó ${ps[0]||'su jugador'}${pen}${as}, ${mn}.`]);return}
+    if(/penalty/.test(ty)&&/miss|saved/.test(ty)){out.push([`¡Penal ${/saved/.test(ty)?'atajado':'fallado'}! Lo cobró ${ps[0]||'un jugador'} de ${team}, ${mn}.`,true]);return}
+    if(/yellow/.test(ty)){out.push([`Tarjeta amarilla para ${ps[0]||'un jugador'}, de ${team}, ${mn}.`]);return}
+    if(/red/.test(ty)){out.push([`¡Tarjeta roja! Expulsado ${ps[0]||'un jugador'}, de ${team}, ${mn}.`,true]);return}
+    if(/substitution/.test(ty)){out.push([ps.length>1?`Cambio en ${team}: entra ${ps[0]}, sale ${ps[1]}.`:`Cambio en ${team}${ps[0]?': entra '+ps[0]:''}.`]);return}
+    if(/halftime/.test(ty)){out.push([`Final del primer tiempo. ${scoreTxt(m)}`]);return}
+    if(/start-2nd-half|second half/.test(ty)){out.push(['Arranca el segundo tiempo.']);return}
+    if(/end-regular-time/.test(ty)){out.push([`Termina el tiempo reglamentario. ${scoreTxt(m)}`]);return}
+    if(/kickoff/.test(ty)){out.push(['¡Rueda el balón! Empieza el partido.']);return}
+  });
+  return out;
+}
+function vozTick(m,d){
+  if(!voz.on)return;
+  const lines=vozEvents(m,d);
+  // goles que el marcador ya muestra pero la jugada todavía no llegó
+  ['home','away'].forEach(sd=>{const n=parseInt(m[sd].score,10)||0;while(!voz.first&&voz.said[sd]<n){voz.said[sd]++;lines.push([`¡Goooool de ${m[sd].full||m[sd].name}! ${scoreTxt(m)}`,true])}});
+  if(voz.first){voz.first=false;voz.said={home:parseInt(m.home.score,10)||0,away:parseInt(m.away.score,10)||0};
+    say(m.state==='in'?`Narrando ${m.home.full||m.home.name} contra ${m.away.full||m.away.name}. ${minOf(m)>=1&&minOf(m)!==45.5?'Minuto '+Math.floor(minOf(m))+'. ':''}${scoreTxt(m)}`:`Le aviso cuando empiece ${m.home.full||m.home.name} contra ${m.away.full||m.away.name}.`)}
+  if(voz.state!=='post'&&m.state==='post')lines.push([`¡Final del partido! ${(()=>{const h=parseInt(m.home.score,10)||0,a=parseInt(m.away.score,10)||0;return h===a?`Empataron ${h} a ${a}.`:`Ganó ${h>a?(m.home.full||m.home.name):(m.away.full||m.away.name)}. ${scoreTxt(m)}`})()}`,true]);
+  if(voz.state==='pre'&&m.state==='in'&&!lines.some(l=>/Empieza el partido/.test(l[0])))lines.unshift(['¡Rueda el balón! Empieza el partido.']);
+  voz.state=m.state;
+  lines.forEach(([t,l])=>say(t,l));
+}
 async function pipRefresh(){
   const m=pipM;if(!m)return;
+  let d=null;
+  if(voz.on){try{d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}&lang=es&region=co`);
+    const c=d&&d.header&&(d.header.competitions||[])[0];
+    if(c){const snap={sp:m.sp,state:m.state,detail:'',clock:'',desc:'',home:{score:'',winner:false},away:{score:'',winner:false}};
+      (c.competitors||[]).forEach(x=>{const t=team(x);const sd=x.homeAway==='away'?'away':'home';snap[sd].score=t.score;snap[sd].winner=t.winner});
+      const st=c.status||{};if(st.type){snap.state=st.type.state||m.state;snap.detail=st.type.shortDetail||'';snap.clock=st.displayClock||''}
+      applySnap(m,snap)}}catch(e){}}
   try{const x=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/scoreboard?dates=${localYmd(m.date)||ymd(0)}`);
     const evs=(x.events||[]).map(e=>{const q=parseEvent(e,[m.lg,m.lgName],m.sp);q.lgName=m.lgName;return q});
     const e=evs.find(e=>e.id===m.id);if(e)applySnap(m,e);leagueSync(m.sp,m.lg,evs,localYmd(m.date)||ymd(0));pipD=Date.now()}catch(err){}
   const now=goalsOf(m);if(pipPrev!==''&&now>+pipPrev&&m.state==='in')pipGoal=Date.now();pipPrev=String(now);
+  if(voz.on&&m.sp==='futbol')vozTick(m,d);
   pipDraw();pipMedia();
 }
 let pipAC=null,pipUser=false,pipLost=false;
@@ -1283,7 +1348,7 @@ function pipMedia(){
   }catch(e){}
 }
 function pipStop(){
-  clearInterval(pipT);pipT=0;
+  clearInterval(pipT);pipT=0;try{speechSynthesis.cancel()}catch(e){}
   try{pipVid&&pipVid.srcObject&&pipVid.srcObject.getTracks().forEach(t=>t.stop())}catch(e){}
   try{pipAC&&pipAC.close()}catch(e){}pipAC=null;
   try{if('mediaSession' in navigator){navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';['play','pause','enterpictureinpicture'].forEach(k=>{try{navigator.mediaSession.setActionHandler(k,null)}catch(e){}})}}catch(e){}
@@ -1305,7 +1370,8 @@ document.addEventListener('pointerdown',()=>{if(pipLost)pipReopen()},true);
 async function pipStart(m){
   if(!document.pictureInPictureEnabled){toast('Este navegador no permite ventanas flotantes');return}
   if(document.pictureInPictureElement){try{await document.exitPictureInPicture()}catch(e){}}
-  pipM=m;pipPrev=goalsOf(m)+'';pipD=Date.now();
+  pipM=m;pipPrev=goalsOf(m)+'';pipD=Date.now();vozReset(m);
+  try{if('speechSynthesis' in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance('');speechSynthesis.speak(u)}}catch(e){}
   pipCv=document.createElement('canvas');pipCv.width=480;pipCv.height=270;
   pipImg(m.home.logo);pipImg(m.away.logo);
   pipDraw();
@@ -1329,8 +1395,8 @@ async function pipStart(m){
   }
   try{await pipVid.play();await pipVid.requestPictureInPicture()}
   catch(e){toast('No se pudo abrir la ventana flotante');pipStop();return}
-  pipMedia();
-  let n=0;pipT=setInterval(()=>{pipDraw();if(++n%30===0&&pipM&&pipM.state!=='post')pipRefresh();if(n%10===0)pipMedia();if(pipVid&&pipVid.paused)pipVid.play().catch(()=>{})},1000);
+  pipMedia();setTimeout(pipRefresh,1200);
+  let n=0;pipT=setInterval(()=>{pipDraw();if(++n%20===0&&pipM&&(pipM.state!=='post'||voz.state!=='post'))pipRefresh();if(n%10===0)pipMedia();if(pipVid&&pipVid.paused)pipVid.play().catch(()=>{})},1000);
   setTimeout(pipDraw,600);setTimeout(pipDraw,1500);
   toast('Ventana flotante abierta: salga de la app y el marcador queda encima');
   const v=topV();if(v&&v.type==='match')drawDetail(v);
@@ -1815,6 +1881,7 @@ $('#shBody').addEventListener('click',e=>{
     const box=document.createElement('div');box.className='vth';box.appendChild(vid);
     vid.onerror=()=>{if(!x.web)return;const l=document.createElement('a');l.href=x.web;l.target='_blank';l.rel='noopener';l.textContent='Este video no abre aquí. Toque para verlo en ESPN ↗';l.style.cssText='position:absolute;inset:0;display:grid;place-items:center;color:#ffd23f;font-weight:700;text-align:center;padding:20px;background:#000';box.appendChild(l)};
     vb.replaceWith(box);vid.play().catch(()=>{})}return}
+  if(e.target.closest('[data-voz]')&&v.type==='match'){voz.on=!voz.on;LS.set('mv_voz',voz.on);if(!voz.on){try{speechSynthesis.cancel()}catch(err){}}else{vozReset(v.m);say('Narración activada.')}drawDetail(v);return}
   if(e.target.closest('[data-pip]')&&v.type==='match'){if(pipM&&pipM.id===v.m.id){pipUser=true;try{document.exitPictureInPicture()}catch(err){}pipStop()}else pipStart(v.m);return}
   const sp_=e.target.closest('[data-setph]');if(sp_&&v.type==='player'){pickPhoto(v.sp,v.name,()=>{if(topV()===v)drawPlayer(v)});return}
   if(e.target.closest('[data-delph]')&&v.type==='player'){delete myPhotos[phKey(v.sp,v.name)];LS.set(MY_KEY,myPhotos);refreshPhoto(v.sp,v.name);drawPlayer(v);toast('Foto quitada');return}
