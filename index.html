@@ -1269,9 +1269,39 @@ async function pipRefresh(){
     const evs=(x.events||[]).map(e=>{const q=parseEvent(e,[m.lg,m.lgName],m.sp);q.lgName=m.lgName;return q});
     const e=evs.find(e=>e.id===m.id);if(e)applySnap(m,e);leagueSync(m.sp,m.lg,evs,localYmd(m.date)||ymd(0));pipD=Date.now()}catch(err){}
   const now=goalsOf(m);if(pipPrev!==''&&now>+pipPrev&&m.state==='in')pipGoal=Date.now();pipPrev=String(now);
-  pipDraw();
+  pipDraw();pipMedia();
 }
-function pipStop(){clearInterval(pipT);pipT=0;try{pipVid&&pipVid.srcObject&&pipVid.srcObject.getTracks().forEach(t=>t.stop())}catch(e){}pipVid&&pipVid.remove();pipVid=null;pipCv=null;pipM=null;const v=topV();if(v&&v.type==='match')drawDetail(v)}
+let pipAC=null,pipUser=false,pipLost=false;
+/* Marcador también en la pantalla de bloqueo y en la barra de notificaciones */
+function pipMedia(){
+  const m=pipM;if(!m||!('mediaSession' in navigator))return;
+  const soccerLike=m.sp==='futbol';const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
+  try{
+    let art=[];try{if(pipCv)art=[{src:pipCv.toDataURL('image/png'),sizes:'480x270',type:'image/png'}]}catch(e){}
+    navigator.mediaSession.metadata=new MediaMetadata({title:`${a.name} ${a.score||0} - ${b.score||0} ${b.name}`,artist:(m.state==='in'?stTxt(m)+' · ':'')+(m.lgName||''),album:'Marcadores en Vivo',artwork:art});
+    navigator.mediaSession.playbackState='playing';
+  }catch(e){}
+}
+function pipStop(){
+  clearInterval(pipT);pipT=0;
+  try{pipVid&&pipVid.srcObject&&pipVid.srcObject.getTracks().forEach(t=>t.stop())}catch(e){}
+  try{pipAC&&pipAC.close()}catch(e){}pipAC=null;
+  try{if('mediaSession' in navigator){navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';['play','pause','enterpictureinpicture'].forEach(k=>{try{navigator.mediaSession.setActionHandler(k,null)}catch(e){}})}}catch(e){}
+  pipVid&&pipVid.remove();pipVid=null;pipCv=null;pipM=null;pipLost=false;
+  const v=topV();if(v&&v.type==='match')drawDetail(v);
+}
+/* Si Android la cerró (por ejemplo al bloquear), la vuelve a abrir apenas se pueda */
+async function pipReopen(){
+  if(!pipM||!pipVid||document.pictureInPictureElement)return;
+  try{if(pipVid.paused)await pipVid.play()}catch(e){}
+  try{await pipVid.requestPictureInPicture();pipLost=false}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!pipM||!pipVid)return;
+  if(pipVid.paused)pipVid.play().catch(()=>{});
+  if(document.visibilityState==='visible'&&pipLost)pipReopen();
+});
+document.addEventListener('pointerdown',()=>{if(pipLost)pipReopen()},true);
 async function pipStart(m){
   if(!document.pictureInPictureEnabled){toast('Este navegador no permite ventanas flotantes');return}
   if(document.pictureInPictureElement){try{await document.exitPictureInPicture()}catch(e){}}
@@ -1280,12 +1310,27 @@ async function pipStart(m){
   pipImg(m.home.logo);pipImg(m.away.logo);
   pipDraw();
   let stream;try{stream=pipCv.captureStream(4)}catch(e){toast('No se pudo crear la ventana flotante');pipM=null;return}
-  pipVid=document.createElement('video');pipVid.muted=true;pipVid.playsInline=true;pipVid.srcObject=stream;
+  // sonido en silencio: así Android lo trata como reproducción y no lo pausa al bloquear la pantalla
+  let muted=true;
+  try{const AC=window.AudioContext||window.webkitAudioContext;pipAC=new AC();const o=pipAC.createOscillator(),g=pipAC.createGain();g.gain.value=0.0001;o.frequency.value=40;o.connect(g);const dst=pipAC.createMediaStreamDestination();g.connect(dst);o.start();
+    dst.stream.getAudioTracks().forEach(t=>stream.addTrack(t));muted=false;pipAC.resume&&pipAC.resume()}catch(e){}
+  pipVid=document.createElement('video');pipVid.muted=muted;pipVid.playsInline=true;pipVid.srcObject=stream;
   pipVid.style.cssText='position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;bottom:0;left:0';document.body.appendChild(pipVid);
-  pipVid.addEventListener('leavepictureinpicture',pipStop);
+  pipUser=false;
+  pipVid.addEventListener('leavepictureinpicture',()=>{
+    if(pipUser){pipStop();return}
+    pipLost=true;setTimeout(()=>{if(pipLost&&pipM)pipReopen()},800);
+  });
+  pipVid.addEventListener('pause',()=>{if(pipM)setTimeout(()=>{pipVid&&pipVid.play().catch(()=>{})},300)});
+  if('mediaSession' in navigator){
+    try{navigator.mediaSession.setActionHandler('play',()=>{pipVid&&pipVid.play().catch(()=>{});pipReopen()})}catch(e){}
+    try{navigator.mediaSession.setActionHandler('pause',()=>{pipVid&&pipVid.play().catch(()=>{})})}catch(e){}
+    try{navigator.mediaSession.setActionHandler('enterpictureinpicture',()=>pipReopen())}catch(e){}
+  }
   try{await pipVid.play();await pipVid.requestPictureInPicture()}
   catch(e){toast('No se pudo abrir la ventana flotante');pipStop();return}
-  let n=0;pipT=setInterval(()=>{pipDraw();if(++n%30===0&&pipM&&pipM.state!=='post')pipRefresh()},1000);
+  pipMedia();
+  let n=0;pipT=setInterval(()=>{pipDraw();if(++n%30===0&&pipM&&pipM.state!=='post')pipRefresh();if(n%10===0)pipMedia();if(pipVid&&pipVid.paused)pipVid.play().catch(()=>{})},1000);
   setTimeout(pipDraw,600);setTimeout(pipDraw,1500);
   toast('Ventana flotante abierta: salga de la app y el marcador queda encima');
   const v=topV();if(v&&v.type==='match')drawDetail(v);
@@ -1770,7 +1815,7 @@ $('#shBody').addEventListener('click',e=>{
     const box=document.createElement('div');box.className='vth';box.appendChild(vid);
     vid.onerror=()=>{if(!x.web)return;const l=document.createElement('a');l.href=x.web;l.target='_blank';l.rel='noopener';l.textContent='Este video no abre aquí. Toque para verlo en ESPN ↗';l.style.cssText='position:absolute;inset:0;display:grid;place-items:center;color:#ffd23f;font-weight:700;text-align:center;padding:20px;background:#000';box.appendChild(l)};
     vb.replaceWith(box);vid.play().catch(()=>{})}return}
-  if(e.target.closest('[data-pip]')&&v.type==='match'){if(pipM&&pipM.id===v.m.id){try{document.exitPictureInPicture()}catch(err){}pipStop()}else pipStart(v.m);return}
+  if(e.target.closest('[data-pip]')&&v.type==='match'){if(pipM&&pipM.id===v.m.id){pipUser=true;try{document.exitPictureInPicture()}catch(err){}pipStop()}else pipStart(v.m);return}
   const sp_=e.target.closest('[data-setph]');if(sp_&&v.type==='player'){pickPhoto(v.sp,v.name,()=>{if(topV()===v)drawPlayer(v)});return}
   if(e.target.closest('[data-delph]')&&v.type==='player'){delete myPhotos[phKey(v.sp,v.name)];LS.set(MY_KEY,myPhotos);refreshPhoto(v.sp,v.name);drawPlayer(v);toast('Foto quitada');return}
   const fvb=e.target.closest('[data-fav]');if(fvb){try{const r=JSON.parse(fvb.dataset.fav);toggleFav(r.sp,r.lg,r)}catch(err){}if(v.type==='match')drawDetail(v);return}
