@@ -161,8 +161,9 @@ tr.fav td{background:rgba(31,209,107,.08)}
 </nav>
 
 <style>
-.sheet{position:fixed;inset:0;z-index:10;background:var(--bg);overflow-y:auto;transform:translateY(100%);transition:transform .25s ease;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.sheet{position:fixed;inset:0;z-index:10;background:var(--bg);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;transform:translateY(100%);transition:transform .25s ease;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .sheet.open{transform:none}
+.sheet:not(.open){pointer-events:none;visibility:hidden;transition:transform .25s ease,visibility 0s .25s}
 .shb{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
 .shb .t{flex:1;font-weight:600;color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .herow.tc{background:linear-gradient(100deg,color-mix(in srgb,var(--ca) 55%,transparent) 0%,color-mix(in srgb,var(--ca) 20%,transparent) 38%,transparent 50%,color-mix(in srgb,var(--cb) 20%,transparent) 62%,color-mix(in srgb,var(--cb) 55%,transparent) 100%)}
@@ -1047,18 +1048,28 @@ function standHTML(sp,lg,groups,live,hl){
 }
 
 /* ---------- Hoja (partido, equipo, buscador) ---------- */
+let lastPush=0;
+function sameView(a,b){return a&&b&&a.type===b.type&&(a.type==='match'?a.m.id===b.m.id:a.type==='team'?a.id===b.id&&a.sp===b.sp:a.type==='player'?a.name===b.name:a.type==='search')}
 function pushView(v){
+  // evitar abrir dos veces lo mismo con un doble toque
+  if(sameView(topV(),v)||Date.now()-lastPush<450)return;
+  lastPush=Date.now();
   stack.push(v);
-  const sh=$('#sheet');sh.classList.add('open');sh.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';
+  const sh=$('#sheet');sh.classList.add('open');sh.setAttribute('aria-hidden','false');
   try{history.pushState({sheet:stack.length},'')}catch(e){}
   drawTop(true);
   if(v.type==='match')loadDetail(v);
   if(v.type==='team')loadTeam(v);
   if(v.type==='player')loadPlayer(v);
 }
+function closeSheetUI(){const sh=$('#sheet');sh.classList.remove('open');sh.setAttribute('aria-hidden','true');document.body.style.overflow='';document.documentElement.style.overflow=''}
+/* Seguro: si no hay nada abierto, la lista siempre se puede mover */
+function unstick(){if(!stack.length){closeSheetUI()}else{document.body.style.overflow=''}}
+window.addEventListener('pageshow',unstick);document.addEventListener('visibilitychange',()=>{if(!document.hidden)unstick()});
+setInterval(()=>{if(!stack.length&&($('#sheet').classList.contains('open')||document.body.style.overflow))closeSheetUI()},1500);
 function popView(){
   stack.pop();
-  if(!stack.length){const sh=$('#sheet');sh.classList.remove('open');sh.setAttribute('aria-hidden','true');document.body.style.overflow='';render(false)}
+  if(!stack.length){closeSheetUI();render(false)}
   else drawTop(true);
 }
 function drawTop(scroll){
