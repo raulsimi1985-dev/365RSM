@@ -296,6 +296,9 @@ tr.lvrow td{background:rgba(255,82,82,.08)}
 .nx .when{font-size:13px;color:var(--mute)}
 .nx .sc{font:700 34px/1 "Barlow Condensed",sans-serif}
 .nx .lv{color:var(--live);font-weight:700;font-size:13px}
+/* Alineación confirmada */
+.lutag{margin-top:10px;background:var(--acc);color:#1a1400;font-weight:700;font-size:13px;border-radius:10px;padding:7px 10px}
+.lut{display:block;margin-top:3px;font-size:10.5px;font-weight:700;color:var(--ok);line-height:1.1}
 /* Probabilidades */
 .prob{display:flex;height:34px;border-radius:10px;overflow:hidden;margin:6px 0 8px;font:700 14px/34px Barlow,sans-serif;text-align:center}
 .prob div{min-width:34px}
@@ -585,6 +588,7 @@ function rowHTML(m,attr,opt){
   const live=m.state==='in',post=m.state==='post';
   let st=live?`<span class="lv">${esc(stTxt(m))}</span>`:esc(stTxt(m));
   if(opt.date)st=`<span class="dd">${esc(dmy(m.date))}</span>${st}`;
+  if(m.state==='pre'&&luSeen[m.id])st+='<span class="lut">Alineación</span>';
   const line=t=>`<div class="tl${post&&t.winner?' w':''}">${img(t.logo)}<span class="n">${esc(t.name)}</span>${isFav(m.sp,t.id)?'<span class="fv" aria-label="favorito">★</span>':''}<em>${m.state==='pre'?'':esc(t.score)}</em></div>`;
   const rb=opt.forId?badge(resultFor(m,opt.forId)):'';
   return `<button class="m${live?' live':''}${post?' done':''}" ${attr}${rb?' style="grid-template-columns:64px minmax(0,1fr) 24px"':''}><div class="st">${st}</div><div>${opt.comp&&m.lgName?`<small class="cmp">${esc(m.lgName)}</small>`:''}${line(a)}${line(b)}</div>${rb}</button>`;
@@ -691,7 +695,7 @@ async function loadNext(list,force){
     const when=isNaN(d)?'':d.toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'short'}).replace('.','')+' · '+hhmm(m.date);
     const mid=m.state==='in'?`<div class="mid"><span class="sc">${esc(a.score)} - ${esc(b.score)}</span><span class="lv">● EN VIVO ${esc(stTxt(m))}</span></div>`:`<div class="mid"><span class="when">Faltan</span><span class="cd" data-cd="${isNaN(d)?0:d.getTime()}">${cdTxt(d.getTime())}</span><span class="when">${esc(when)}</span></div>`;
     const tv=TVCO[m.lg];
-    return `<button class="nx" data-nx="${i}"><div class="lgn"><span>${esc(m.lgName||'')}</span>${tv?`<b>${esc(tv)}</b>`:''}</div><div class="row">${tm(a)}${mid}${tm(b)}</div></button>`;
+    return `<button class="nx" data-nx="${i}"><div class="lgn"><span>${esc(m.lgName||'')}</span>${tv?`<b>${esc(tv)}</b>`:''}</div><div class="row">${tm(a)}${mid}${tm(b)}</div>${m.state==='pre'&&luSeen[m.id]?'<div class="lutag">Alineaciones confirmadas · toque para verlas</div>':''}</button>`;
   }).join('');
 }
 function cdTxt(t){
@@ -811,7 +815,11 @@ async function loadDetail(v){
     (c.competitors||[]).forEach(x=>{const t=team(x);const side=x.homeAway==='away'?'away':'home';if(t.name&&t.name!=='Por definir'){m[side].name=t.name;m[side].full=t.full}if(t.score!=='')m[side].score=t.score;m[side].winner=t.winner;if(!m[side].logo)m[side].logo=t.logo;if(!m[side].id)m[side].id=t.id});
     const st=c.status||{};if(st.type){m.state=st.type.state||m.state;m.detail=st.type.shortDetail||m.detail;m.clock=st.displayClock||m.clock}
   }
-  v.d=d||v.d||{};v.loaded=true;
+  const hadLU=luReady(v.d),nowLU=luReady(d);
+  v.d=d||v.d||{};v.loaded=true;v.lastPoll=Date.now();
+  if(nowLU){luMark(m.id)}
+  if(v.loadedOnce&&!hadLU&&nowLU){if(!v.userTab)v.tab='ali';luAlert(m)}
+  v.loadedOnce=true;
   const playing=[...document.querySelectorAll('#shBody video')].some(x=>!x.paused);
   if(topV()===v&&!playing)drawDetail(v);
 }
@@ -825,7 +833,7 @@ function drawDetail(v){
   const hasCom=(d.commentary||[]).some(c=>c.text);
   const hasVid=vidList(d).length>0;
   const tabs=[hasPrev&&['pre','Previa'],['res','Resumen'],hasCom&&['nar','Minuto a minuto'],hasVid&&['vid','Videos'],hasStats&&['est','Estadísticas'],hasLU&&['ali','Alineaciones']].filter(Boolean);
-  if(!v.tab||!tabs.find(t=>t[0]===v.tab))v.tab=(m.state==='pre'&&hasPrev)?'pre':(m.state==='in'&&hasCom)?'nar':'res';
+  if(!v.tab||!tabs.find(t=>t[0]===v.tab))v.tab=(m.state==='pre'&&hasLU)?'ali':(m.state==='pre'&&hasPrev)?'pre':(m.state==='in'&&hasCom)?'nar':'res';
   body=v.tab==='pre'?previaHTML(m,d):v.tab==='nar'?narrHTML(m,d):v.tab==='vid'?videosHTML(d):v.tab==='est'?statsHTML(m,d):v.tab==='ali'?lineupHTML(m,d,v):summaryHTML(m,d);
   $('#shBody').innerHTML=heroHTML(m)+(tabs.length>1?`<div class="dtabs">${tabs.map(t=>`<button class="${t[0]===v.tab?'on':''}" data-dt="${t[0]}">${t[1]}</button>`).join('')}</div>`:'')+`<div class="dbody">${body}</div>`;
 }
@@ -857,6 +865,31 @@ function oddsHTML(m,d){
   }
   return h;
 }
+/* ---------- Alineaciones confirmadas ---------- */
+const luReady=d=>!!(d&&(d.rosters||[]).some(r=>(r.roster||[]).some(p=>p.starter)));
+let luSeen=LS.get('mv_lu',{});
+function luMark(id){if(!luSeen[id]){luSeen[id]=Date.now();const ks=Object.keys(luSeen);if(ks.length>300)ks.sort((a,b)=>luSeen[a]-luSeen[b]).slice(0,100).forEach(k=>delete luSeen[k]);LS.set('mv_lu',luSeen)}}
+function luAlert(m){
+  const soccerLike=m.sp==='futbol';const a=soccerLike?m.home:m.away,b=soccerLike?m.away:m.home;
+  toast('¡Salieron las alineaciones! '+a.name+' vs '+b.name);
+  try{navigator.vibrate&&navigator.vibrate([120,80,120])}catch(e){}
+  if(S.tab==='favoritos'&&!stack.length)loadNext(Object.entries(favs),false);
+}
+/* Revisa cada 2 minutos si ya salió la alineación de los partidos de sus equipos (desde 2 horas antes) */
+async function luWatch(){
+  if(document.hidden)return;
+  const list=Object.entries(favs);if(!list.length)return;
+  const ms=await Promise.all(list.slice(0,6).map(([k,f])=>nextFor(k,f,false).catch(()=>null)));
+  const seen={};
+  for(const m of ms){
+    if(!m||seen[m.id]||m.state!=='pre'||luSeen[m.id])continue;seen[m.id]=1;
+    const mins=(new Date(m.date)-Date.now())/60000;if(mins>120||mins<-30)continue;
+    try{const d=await getJSON(`${API}${SPORTS[m.sp].path}/${m.lg}/summary?event=${m.id}&lang=es&region=co`);
+      if(luReady(d)){luMark(m.id);luAlert(m)}}catch(e){}
+  }
+}
+setInterval(luWatch,120000);setTimeout(luWatch,8000);
+
 let prevMs=[];
 function previaHTML(m,d){
   prevMs=[];
@@ -1310,7 +1343,7 @@ $('#shBody').addEventListener('click',e=>{
   const pm=e.target.closest('[data-pm]');if(pm&&v.type==='match'){const x=prevMs[+pm.dataset.pm];if(x&&x.id&&x.id!==v.m.id)openMatch({...x,home:{...x.home},away:{...x.away}});return}
   const pl=e.target.closest('[data-player]');if(pl){try{openPlayer(JSON.parse(pl.dataset.player))}catch(err){}return}
   const lu=e.target.closest('[data-lu]');if(lu&&v.type==='match'){v.lu=lu.dataset.lu;drawDetail(v);return}
-  const t=e.target.closest('[data-dt]');if(t){v.tab=t.dataset.dt;drawDetail(v);return}
+  const t=e.target.closest('[data-dt]');if(t){v.tab=t.dataset.dt;v.userTab=true;drawDetail(v);return}
   const tt=e.target.closest('[data-tt]');if(tt){v.tab=tt.dataset.tt;drawTeam(v);return}
   const f=e.target.closest('[data-follow]');if(f&&v.type==='match'){const m=v.m;const tm=m.home.id===f.dataset.follow?m.home:m.away;toggleFav(m.sp,m.lg,tm);drawDetail(v);return}
   if(e.target.closest('[data-tfollow]')&&v.type==='team'){toggleFav(v.sp,v.lg,{id:v.id,name:v.name,full:v.name,logo:v.logo});drawTeam(v);return}
@@ -1328,7 +1361,11 @@ window.addEventListener('popstate',()=>{if(stack.length)popView()});
 setInterval(()=>{
   if(document.hidden||busy)return;
   const v=topV();
-  if(v){if(v.type==='match'&&v.m.state==='in')loadDetail(v);return}
+  if(v){
+    if(v.type==='match'&&v.m.state==='in')loadDetail(v);
+    else if(v.type==='match'&&v.m.state==='pre'){const mins=(new Date(v.m.date)-Date.now())/60000;
+      if(mins<=120&&(!luReady(v.d)||mins<=5)&&Date.now()-(v.lastPoll||0)>55000)loadDetail(v)}
+    return}
   if(S.tab==='tablas'){if(tableLive)render(true);return}
   if(S.off!==0)return;
   const anyLive=Object.values(cache).some(c=>Array.isArray(c.m)&&c.m.some(m=>m.state==='in'));
